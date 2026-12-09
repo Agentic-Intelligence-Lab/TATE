@@ -22,12 +22,12 @@ The portable workflow below targets ARX X5. PiPER-X paper experiments have their
 
 ### Environment
 
-Use Linux, Python 3.11 and FFmpeg. From the repository root:
+Use Linux x86_64, Python 3.11 and FFmpeg. The core lock file records the exact wheels used in a fresh environment for trajectory processing, package export and evaluation. From the repository root:
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements-linux-py311.lock
 ```
 
 For GPU video reconstruction, use the separate WiLoR environment from the server (Linux x86_64, CUDA 12.1, Python 3.11). This installs the experiment's WiLoR revision and applies its Python 3.11 MANO dependency fix.

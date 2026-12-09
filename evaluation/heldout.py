@@ -18,7 +18,7 @@ from evaluation.types import ArmTrajectory, DualArmTrajectory
 
 
 def records(base, rows, loader):
-    result = [(loader(base / row["path"]), np.asarray(row.get("scene", []))) for row in rows]
+    result = [(loader(base / row["path"]), row.get("scene", [])) for row in rows]
     hashes = [tr.source["fingerprint"] for tr, _ in result]
     if len(set(hashes)) != len(hashes):
         raise ValueError("Repeated episode in cohort")
@@ -52,8 +52,11 @@ def evaluate(spec, base):
 
             source, target = pack(ego), pack([pool[i] for i in selected])
             p, r = arrays(source)
-            scene = np.stack([s for _, s in ego])
-            model = SceneBridge().fit(p, r, scene, *arrays(target), np.stack([pool[i][1] for i in selected]))
+            def scenes(rows):
+                return np.stack([s[side] if isinstance(s, dict) else s for _, s in rows])
+
+            scene = scenes(ego)
+            model = SceneBridge().fit(p, r, scene, *arrays(target), scenes([pool[i] for i in selected]))
             pp, rr = model.predict(p, r, scene)
             for name, poses in (("raw", (p, r)), ("target", arrays(pack(hold))), ("transformed", (pp, rr))):
                 features[name].append(phase_pose_features(*poses))

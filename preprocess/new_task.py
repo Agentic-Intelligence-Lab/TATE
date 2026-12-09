@@ -1,4 +1,4 @@
-"""Prepare a new ARX task from one task YAML and per-episode recordings."""
+"""Prepare a new TATE task from one task YAML and per-episode recordings."""
 import argparse
 import json
 import os

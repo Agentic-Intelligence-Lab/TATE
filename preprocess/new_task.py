@@ -11,7 +11,7 @@ import sys
 import yaml
 
 from preprocess.task_scene import measure
-from real_data.robot_profile import RobotFK, RobotProfile
+from real_data.robot_profile import RobotProfile, target_reader
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -103,17 +103,20 @@ def prepare(config, output, preview_only):
     legacy_rig = (base / spec["rig"]).resolve(strict=True) if "rig" in spec else None
     source = RobotProfile(base / spec.get("source_robot", default_adapter), legacy_rig)
     target = RobotProfile(base / spec.get("target_robot", default_adapter), legacy_rig)
-    geometry = yaml.safe_load(source.rig.read_text())
-    geometry["pose_semantics"] = "robot_tcp"
-    rig = output / "source-calibration.yaml"
-    rig.write_text(yaml.safe_dump(geometry))
-    master = yaml.safe_load((ROOT / "cfg/preprocess/base/Preprocess.yaml").read_text())
-    master["CameraCalibration_path"] = str(rig)
-    master_path = output / "preprocess.yaml"
-    master_path.write_text(yaml.safe_dump(master))
+    if "eef" not in spec["ego"]:
+        if not source.rig:
+            raise ValueError("The source adapter needs a measured camera calibration")
+        geometry = yaml.safe_load(source.rig.read_text())
+        geometry["pose_semantics"] = "robot_tcp"
+        rig = output / "source-calibration.yaml"
+        rig.write_text(yaml.safe_dump(geometry))
+        master = yaml.safe_load((ROOT / "cfg/preprocess/base/Preprocess.yaml").read_text())
+        master["CameraCalibration_path"] = str(rig)
+        master_path = output / "preprocess.yaml"
+        master_path.write_text(yaml.safe_dump(master))
     info = (base / spec["robot"]["info"]).resolve(strict=True)
     fps = json.loads(info.read_text())["fps"]
-    fk = RobotFK(target, json.loads(info.read_text()), sides)
+    fk = target_reader(target, json.loads(info.read_text()), sides)
     robots = dict(source_robot=source.spec["id"], target_robot=target.spec["id"])
     train = []
     for row in groups["ego"]:

@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,7 +8,7 @@ import yaml
 
 from evaluation.loaders import load_real_fk_json
 from preprocess.text_scene import describe
-from real_data.robot_profile import RobotFK, RobotProfile
+from real_data.robot_profile import RobotFK, RobotProfile, target_reader
 
 
 class ProfileTests(unittest.TestCase):
@@ -39,6 +38,25 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(arm.frame_name, "j_base")
             np.testing.assert_allclose(arm.position, [[.2,-.4,.145],[.3,-.4,.145]])
             np.testing.assert_array_equal(arm.gripper_binary,[0,1])
+
+    def test_recorded_flange_rotates_tcp_and_handles_threshold(self):
+        profile = RobotProfile(Path(__file__).resolve().parents[1] / "cfg/robots/piper.yaml")
+        info = {"features": {"observation.state": {"shape": [14]}}}
+        reader = target_reader(profile, info, ["left", "right"])
+        state = np.zeros(14)
+        state[6], state[13] = .055, .054
+        pose = np.zeros(12)
+        pose[10] = np.pi / 2
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pd.DataFrame({"observation.state": [state], "observation.ee_pose": [pose]}).to_parquet(root/"ep.parquet")
+            reader.convert(root/"ep.parquet", 0, 30, root/"tcp.json")
+            sides = load_real_fk_json(root/"tcp.json").sides
+            np.testing.assert_allclose(sides["left"].position, [[0, 0, .145]])
+            np.testing.assert_allclose(sides["right"].position, [[.145, 0, 0]], atol=1e-12)
+            self.assertEqual(sides["right"].frame_name, "piper_right_base")
+            self.assertEqual(sides["left"].gripper_binary[0], 0)
+            self.assertEqual(sides["right"].gripper_binary[0], 1)
 
     def test_box_descriptor(self):
         with tempfile.TemporaryDirectory() as tmp:

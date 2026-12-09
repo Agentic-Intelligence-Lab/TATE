@@ -38,6 +38,8 @@ Provide one constant-FPS head video per demonstration and one measured-state par
 
 In [the task YAML](examples/new_task.yaml), set the language prompt, active sides and gripper transitions (for example, an initially closed gripper opens, grasps, then releases). Set `source_robot` and `target_robot` independently. They can be the same profile. Paths in task files resolve relative to the YAML. A profile's calibration, model and EEF configuration paths resolve relative to that profile.
 
+For the original PiPER-X controller recordings, select `target_robot: ../cfg/robots/piper.yaml`. This [second adapter](cfg/robots/piper.yaml) reads measured `observation.ee_pose` values (metres and extrinsic xyz Euler radians), rotates the measured 145 mm local tool offset with the flange, and reads the gripper width from `observation.state`. Verify the gripper threshold against your task: 55 mm is the bowl/drawer setting, while the cube recordings used 80 mm. Select synchronized per-episode videos as above. Using PiPER as a new source camera rig requires that rig's camera calibration.
+
 **Adding hardware.** Copy [the ARX adapter](cfg/robots/arx.yaml) to a new YAML with its own `id`. Supply measured geometry for your robot. The bundled calibration is specific to the original camera mounting and TCP.
 
 | Profile input | How it is used |

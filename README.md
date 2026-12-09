@@ -34,7 +34,7 @@ Set `events` to the **transitions** in order. For an arm that starts closed, ope
 
 Choose the **manipulated object** and its **placement target** in the initial head-camera view. For stacking a red cube on a blue plate, use the cube and plate. For a bimanual task, define `scene.left` and `scene.right` with the object and target relevant to each arm.
 
-In the YAML, give each landmark one or more inclusive OpenCV HSV intervals. Hue ranges from 0 to 179; saturation and value range from 0 to 255. The red-cube example uses two hue intervals because red crosses the hue boundary. Use `roi: [x, y, width, height]` to exclude a same-colored distractor, and `min_pixels` to reject tiny detections. When camera appearance differs, put separate `object` and `target` rules under `scene.right.ego` and `scene.right.robot`, keeping the landmark identities consistent.
+In the YAML, give each landmark one or more inclusive OpenCV HSV intervals. Hue ranges from 0 to 179; saturation and value range from 0 to 255. The red-cube example uses two hue intervals because red crosses the hue boundary. Set `roi: [x, y, width, height]` to the reachable object area in your recordings. The 640 × 480 cube example uses a tabletop ROI to exclude hands entering from below. Set `min_pixels` to reject tiny detections. When camera appearance differs, put separate `object` and `target` rules under `scene.right.ego` and `scene.right.robot`, keeping the landmark identities consistent.
 
 For each episode the runner reads the **first frame**, takes the largest connected component of each mask, and measures their pixel centroids. Its two-dimensional scene feature is:
 
@@ -60,6 +60,8 @@ python -m preprocess.new_task prepare /data/cube/task.yaml outputs/cube-run
 ```
 
 This runs WiLoR on human videos, converts hands to EEF trajectories with Hand2Gripper, and computes target-robot TCP references from measured joints using FK. It fits TATE using the scene features and the configured gripper events, applies it to each human episode, and packages the result with the selected robot demonstrations.
+
+If you change only the scene rules, you can reuse the previous Hand2Gripper sidecars. Add an `eef` path pattern under `ego`, such as `/data/previous-run/ego/{id}/eef.json`, and prepare into a new directory.
 
 Under `outputs/cube-run/` you get `scenes.json` and mask previews, per-arm `model-*.json`, native-time transformed labels in `ego/<id>/<side>.npz`, and the training dataset in `local/task/`. The dataset uses the next contiguous frame as the action target, splits at invalid frames, and masks the wrist views.
 

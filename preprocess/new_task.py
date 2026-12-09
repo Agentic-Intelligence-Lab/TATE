@@ -67,13 +67,16 @@ def prepare(config, output, preview_only):
     for row in groups["ego"]:
         i = row["id"]
         session = output / "ego" / str(i)
-        row["path"] = str(session / "eef.json")
-        run(wilor_python, "preprocess.reconstruct_wilor", "--video", row["video"],
-            "--session", session, "--cfg", master_path, "--wilor-pretrained-dir", base / spec["wilor_models"])
-        run(sys.executable, "preprocess.export_eef", "--hands", session / "preprocess/wilor_hands.json",
-            "--out", row["path"], "--camera-calibration", rig, "--hand2gripper-mode", "finger_center",
-            "--grasp-mode", "finger_center", "--arm-mode", "bimanual" if len(sides)==2 else "single_arm",
-            "--active-sides", *sides)
+        if "eef" in spec["ego"]:
+            row["path"] = str((base / spec["ego"]["eef"].format(id=i)).resolve(strict=True))
+        else:
+            row["path"] = str(session / "eef.json")
+            run(wilor_python, "preprocess.reconstruct_wilor", "--video", row["video"],
+                "--session", session, "--cfg", master_path, "--wilor-pretrained-dir", base / spec["wilor_models"])
+            run(sys.executable, "preprocess.export_eef", "--hands", session / "preprocess/wilor_hands.json",
+                "--out", row["path"], "--camera-calibration", rig, "--hand2gripper-mode", "finger_center",
+                "--grasp-mode", "finger_center", "--arm-mode", "bimanual" if len(sides)==2 else "single_arm",
+                "--active-sides", *sides)
         train.append(dict(domain="ego", id=i, video=str(row["video"])))
     for row in groups["robot"]:
         i = row["id"]
@@ -99,7 +102,8 @@ def prepare(config, output, preview_only):
         write(manifest, fit)
         run(sys.executable, "correction.transform", "fit", manifest, model)
         for row, record in zip(groups["ego"], train):
-            labels = Path(row["path"]).with_name(f"{side}.npz")
+            labels = output / "ego" / str(row["id"]) / f"{side}.npz"
+            labels.parent.mkdir(parents=True, exist_ok=True)
             run(sys.executable, "correction.transform", "apply", model, row["path"], labels,
                 "--scene", *row["scene"][side])
             record[side] = str(labels)

@@ -19,6 +19,7 @@ scene:
       # Red wraps across the OpenCV hue boundary.
       hsv: [[[0, 100, 70], [10, 255, 255]], [[170, 100, 70], [179, 255, 255]]]
       min_pixels: 60
+      roi: [120, 140, 390, 190]  # cube workspace in the example 640x480 camera
     target:
       hsv: [[[95, 80, 60], [130, 255, 255]]]
       min_pixels: 120

@@ -117,3 +117,9 @@ TATE_ROOT="$PWD" DATASET=my_task WEIGHTS="$WEIGHTS" PER_GPU_BS=8 NUM_EPOCHS=10 \
 ```
 
 This computes normalization statistics and trains with discrete state inputs. Set batch size, epochs and state inputs to the condition being reproduced. See the [training guide](training/README.md) for other policy configurations and the [ARX workflow](docs/arx-workflow.md) for batch processing, IK and replay.
+
+## Verification
+
+The ARX workflow was exercised on a 374-frame cube head-camera recording and raw robot parquet episodes. All 374 right-arm frames produced EEF labels. A mixed head-only dataset built from one transformed episode and one robot episode supplied 763 state/action rows to the π0.5 loader. A one-step H20 training run completed forward, backward and optimizer update. For this path the OpenPI environment must be able to import `torchcodec.decoders.VideoDecoder`; on Ubuntu 24.04 the tested runtime used FFmpeg 6.1 shared libraries.
+
+The original-cache evaluation was rerun for eight robot/task groups and 2,880 ARX per-side discrepancy records across methods and evaluation segments. Aggregating those newly computed records reproduced every trajectory-table entry to the paper's displayed precision. Reproducing the policy success rates additionally requires the trained policies and the real-robot trial protocol.

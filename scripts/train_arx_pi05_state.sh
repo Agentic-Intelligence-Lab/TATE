@@ -22,6 +22,7 @@ export WANDB_DIR=${WANDB_DIR:-$TATE_ROOT/wandb}
 
 cd "$TATE_ROOT"
 command -v ffmpeg >/dev/null || { echo 'ERROR: install ffmpeg before training'; exit 1; }
+"$PY" -c 'import importlib, importlib.util; importlib.import_module("torchcodec.decoders" if importlib.util.find_spec("torchcodec") else "av")'
 test -f "$DATASET_ROOT/meta/info.json"
 test -f "$WEIGHTS/model.safetensors"
 GPU_COUNT=$("$PY" -c 'import torch; print(torch.cuda.device_count())')

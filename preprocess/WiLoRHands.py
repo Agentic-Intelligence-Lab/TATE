@@ -1,46 +1,6 @@
-# -*- coding: utf-8 -*-
-# @FileName: WiLoRHands.py
-
-"""
-====================================================================================================
-WiLoR Hand Tracking Pipeline (WiLoRHands.py)
-====================================================================================================
-
-Description:
-    Image-based hand detection using WiLoR (Whole-body hand pose estimation with Weak supervision
-    from Internet data). Produces AriaHands-compatible output so it can be directly swapped with
-    Aria MPS hand tracking or MediaPipe for ablation studies.
-
-Pipeline:
-    1. Read RGB frames from the existing AriaCam sequence
-    2. Run WiLorHandPose3dEstimationPipeline to get 21 2D/3D landmarks per hand (MANO-based)
-    3. Recover absolute 3D keypoints in camera frame:
-       - Primary: Use WiLoR's learned camera model (pred_cam_t_full) to place hand in camera frame
-         (joints_cam = pred_keypoints_3d + pred_cam_t_full), matching HaMeR's approach exactly
-       - Fallback: If pred_cam_t_full unavailable or depth unreasonable, use pinhole back-projection
-    4. Re-project 3D→2D using scaled_focal_length for consistency with HaMeR pipeline
-    5. Remap WiLoR 21-point ordering to Aria MPS 21-point ordering
-       (WiLoR uses the same 21-point ordering as MediaPipe / MANO convention)
-    6. Transform from camera frame to world frame via c2w
-    7. Build midpoint "gripper" frame using MidpointFrameBuilder
-    8. Detect grasp state via thumb-index fingertip distance (ratio-based, scale-invariant)
-    9. Apply temporal smoothing (Savitzky-Golay + EMA) via AriaHandsOptimizer
-   10. Save per-frame JSON in identical format to aria_hands.json
-
-Generated Outputs:
-    [mps_path]/aria/all_data/[idx]/wilor_hands.json   (per-frame, same schema as aria_hands.json)
-    [mps_path]/aria/vis/wilor_hands_vis.mp4            (skeleton visualization)
-    [mps_path]/aria/wilor_hands_analysis_r.png
-    [mps_path]/aria/wilor_hands_analysis_l.png
-
-Requirements:
-    pip install git+https://github.com/warmshao/WiLoR-mini
-====================================================================================================
-"""
+"""WiLoR hand inference and temporal refinement for TATE RGB recordings."""
 
 import os
-import json
-import cv2
 import numpy as np
 import torch
 from tqdm import tqdm
@@ -48,18 +8,16 @@ from typing import Optional
 from scipy.spatial.transform import Rotation as R
 
 from utils.utils_io import load_cfg
-from utils.utils_media import create_video_from_frames
 
-from preprocess.AriaCamTypes import AriaCam
-from preprocess.AriaHandsTypes import (
+from preprocess.video_types import AriaCam
+from preprocess.hand_types import (
     MidpointFrameBuilder,
     AriaHandsJointAngles,
     AriaHandData,
     AriaHandsData,
     AriaHands,
 )
-from preprocess.AriaHandsOptimizer import AriaHandsOptimizer
-from preprocess.AriaHandsOps import AriaHandsOps
+from preprocess.hand_optimizer import AriaHandsOptimizer
 from preprocess.Hand2Gripper import FingerCenter, debounce_grasp
 
 # Graceful import of wilor_mini
@@ -224,16 +182,6 @@ class WiLoRHandsGenerator:
                                           desc="WiLoR Hands")):
             img_bgr = cam_data.img
             if img_bgr is None:
-                img_path = os.path.join(self.mps_path, "preprocess", "all_data",
-                                        f"{cam_data.idx:05d}", "aria_cam_rgb.jpg")
-                if os.path.isfile(img_path):
-                    img_bgr = cv2.imread(img_path)
-                else:
-                    aria_hands.hands.append(AriaHandsData(cam_data.idx, cam_data.ts))
-                    aria_hands.tss.append(cam_data.ts)
-                    continue
-
-            if img_bgr is None:
                 aria_hands.hands.append(AriaHandsData(cam_data.idx, cam_data.ts))
                 aria_hands.tss.append(cam_data.ts)
                 continue
@@ -366,16 +314,6 @@ class WiLoRHandsGenerator:
         optimizer = AriaHandsOptimizer(self.cfg, dt)
         optimizer.run(aria_hands)
         self._apply_gripper_state_logic(aria_hands)
-
-        # Phase 4: Reports
-        os.makedirs(os.path.join(self.mps_path, "preprocess"), exist_ok=True)
-        try:
-            AriaHandsOps.save_hands_analysis_plots_two(
-                aria_hands, os.path.join(self.mps_path, "preprocess"), dt, self.cfg
-            )
-        except Exception as e:
-            print(f"  [WiLoR] Warning: analysis plots failed: {e}")
-        AriaHandsOps.print_summary_and_eval(aria_hands)
 
         return aria_hands
 
@@ -803,155 +741,3 @@ class WiLoRHandsGenerator:
                 hand = getattr(frame, hand_key)
                 if hand is not None:
                     hand.grasp_state = int(state)
-
-    # ==================================================================
-    # Visualization (delegate to AriaHandsOps)
-    # ==================================================================
-
-    def draw_aria_hands_skeleton(self, img, data, k, d, c2w):
-        """Draw hand skeleton overlay — compatible with existing vis pipeline."""
-        return AriaHandsOps.draw_aria_hands_skeleton(
-            img, data, k, d, c2w,
-            getattr(self.cfg, 'grasp_threshold', 0.105)
-        )
-
-    def draw_aria_hands_panel(self, img, idx, data):
-        return AriaHandsOps.draw_aria_hands_panel(
-            img, idx, data, getattr(self.cfg, 'opt_v_limit', 0.6)
-        )
-
-
-# ==================================================================
-# Standalone runner
-# ==================================================================
-
-def _build_aria_cam_from_disk(mps_path: str):
-    """
-    Reconstruct a lightweight AriaCam object from per-frame JSON files on disk.
-    Allows running WiLoRHands standalone (without the full Preprocess pipeline).
-    """
-    from preprocess.AriaCamTypes import AriaCam, AriaCamData
-
-    all_data_dir = os.path.join(mps_path, "preprocess", "all_data")
-    if not os.path.isdir(all_data_dir):
-        raise FileNotFoundError(f"all_data directory not found: {all_data_dir}")
-
-    frame_dirs = sorted([d for d in os.listdir(all_data_dir) if d.isdigit()])
-    if not frame_dirs:
-        raise FileNotFoundError(f"No frame directories found in {all_data_dir}")
-
-    cam = AriaCam()
-    cam.mps_path = mps_path
-
-    for fn in frame_dirs:
-        frame_dir = os.path.join(all_data_dir, fn)
-        cam_json_path = os.path.join(frame_dir, "aria_cam_rgb.json")
-        rgb_path = os.path.join(frame_dir, "rgb.png")
-
-        if not os.path.exists(cam_json_path) or not os.path.exists(rgb_path):
-            continue
-
-        with open(cam_json_path, 'r') as f:
-            cam_d = json.load(f)
-
-        img = cv2.imread(rgb_path)  # BGR to match AriaCam convention
-
-        frame = AriaCamData(
-            idx=int(fn),
-            ts=cam_d.get('ts', 0),
-            img=img,
-            h=img.shape[0] if img is not None else 0,
-            w=img.shape[1] if img is not None else 0,
-            k=np.array(cam_d['k'], dtype=np.float64) if cam_d.get('k') is not None else np.eye(3),
-            c2w=np.array(cam_d['c2w'], dtype=np.float64) if cam_d.get('c2w') is not None else np.eye(4),
-            d=np.zeros(8),
-            c2d=np.eye(4),
-            d2w=np.eye(4),
-        )
-
-        cam.tss.append(frame.ts)
-        cam.cam.append(frame)
-
-    if cam.cam:
-        cam.k = cam.cam[0].k
-        cam.h = cam.cam[0].h
-        cam.w = cam.cam[0].w
-        cam.fps = 30
-        first_cam_json = os.path.join(all_data_dir, frame_dirs[0], "aria_cam_rgb.json")
-        if os.path.exists(first_cam_json):
-            with open(first_cam_json, 'r') as f:
-                first_d = json.load(f)
-            cam.fps = first_d.get('fps', 30)
-
-    print(f"[WiLoRHands] Loaded {len(cam.cam)} frames from disk")
-    return cam
-
-
-def run_wilor_hands(mps_path: str, cfg_path: str, aria_cam=None,
-                    export_video: bool = False, export_gif: bool = False) -> AriaHands:
-    """
-    Entry point for Preprocess.py integration.
-
-    Args:
-        mps_path: Root data directory.
-        cfg_path: Path to AriaHands.yaml config.
-        aria_cam: Optional pre-built AriaCam object. If None, reconstructs from disk.
-        export_video: Whether to export visualization video.
-        export_gif: Whether to export GIF alongside the video.
-    """
-    if aria_cam is None:
-        aria_cam = _build_aria_cam_from_disk(mps_path)
-
-    gen = WiLoRHandsGenerator(mps_path, cfg_path, aria_cam)
-    aria_hands = gen.get_aria_hands()
-
-    # Save per-frame JSONs
-    aria_hands.save_hands_json(filename="wilor_hands.json")
-    print(f"[WiLoRHands] Saved wilor_hands.json for {len(aria_hands)} frames")
-
-    # ── Visualization video (skeleton + HUD overlay) ──
-    if export_video and len(aria_cam.cam) > 0:
-        print(f"[WiLoRHands] Generating visualization video …")
-        vis_frames = []
-        for idx in tqdm(range(len(aria_cam.cam)), desc="WiLoR Vis"):
-            cam_d = aria_cam.cam[idx]
-            img = cam_d.img
-            if img is None:
-                img_path = os.path.join(mps_path, "preprocess", "all_data",
-                                        f"{cam_d.idx:05d}", "aria_cam_rgb.jpg")
-                if os.path.isfile(img_path):
-                    img = cv2.imread(img_path)
-            if img is None:
-                continue
-            img = img.copy()
-
-            if idx < len(aria_hands.hands):
-                img = gen.draw_aria_hands_skeleton(
-                    img, aria_hands.hands[idx],
-                    cam_d.k, getattr(cam_d, 'd', np.zeros(8)), cam_d.c2w
-                )
-                img = gen.draw_aria_hands_panel(img, idx, aria_hands.hands[idx])
-
-            vis_frames.append(img)
-
-        if vis_frames:
-            vis_dir = os.path.join(mps_path, "preprocess", "vis")
-            os.makedirs(vis_dir, exist_ok=True)
-            save_path = os.path.join(vis_dir, "wilor_hands_vis.mp4")
-            create_video_from_frames(vis_frames, save_path, aria_cam.fps, export_gif)
-            print(f"[WiLoRHands] Saved visualization → {save_path}")
-
-    return aria_hands
-
-
-if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description="WiLoR Hand Tracking")
-    parser.add_argument("--mps_path", type=str, required=True)
-    parser.add_argument("--cfg_path", type=str, default="./cfg/preprocess/base/AriaHands.yaml")
-    parser.add_argument("--export_video", action="store_true")
-    parser.add_argument("--export_gif", action="store_true")
-    args = parser.parse_args()
-    print(f"[WiLoRHands] mps_path={args.mps_path}")
-    run_wilor_hands(args.mps_path, args.cfg_path,
-                    export_video=args.export_video, export_gif=args.export_gif)

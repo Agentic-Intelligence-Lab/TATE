@@ -1,4 +1,5 @@
 """Aggregate four task means within each fit, then report across-fit variation."""
+import argparse
 import csv
 from pathlib import Path
 from statistics import mean, stdev
@@ -7,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1] / "docs/paper-results"
 TASKS = {"cube", "cola", "bowl", "drawer"}
 
 
-def rows(name):
-    with (ROOT / name).open() as file:
+def rows(path):
+    with path.open() as file:
         return list(csv.DictReader(file))
 
 
@@ -27,13 +28,20 @@ def report(records, metric, seed_column, scale):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mmd-dir", type=Path, help="Recomputed pose MMD output directory")
+    parser.add_argument("--dtw-dir", type=Path, help="Recomputed ARX DTW output directory")
+    args = parser.parse_args()
+    mmd = rows(args.mmd_dir / "per_fit.csv" if args.mmd_dir else ROOT / "pose_mmd.csv")
+    summary = rows(args.mmd_dir / "task_summary.csv" if args.mmd_dir else ROOT / "pose_summary.csv")
+    dtw = rows(args.dtw_dir / "per_fit.csv" if args.dtw_dir else ROOT / "arx_dtw.csv")
     for robot in ("arx", "piper"):
         print(robot)
-        report([r for r in rows("pose_mmd.csv") if r["robot"] == robot],
+        report([r for r in mmd if r["robot"] == robot],
                "matched_mmd2", "fit_seed", 1000)
-        reference = average([r for r in rows("pose_summary.csv") if r["robot"] == robot],
+        reference = average([r for r in summary if r["robot"] == robot],
                             "real_real_mmd2")
         print(f"Real–Real: {1000 * reference:.2f}")
-    full = [r for r in rows("arx_dtw.csv") if r["scope"] == "original" and r["group"] == "task"]
+    full = [r for r in dtw if r["scope"] == "original" and r["group"] == "task"]
     for key in ("pos_mm", "rot_deg"):
         report(full, key, "seed", 1)

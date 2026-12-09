@@ -11,6 +11,8 @@ def packed(tr, side, expected):
         raise ValueError(f'{tr.episode_id}: unexpected or ambiguous {side} gripper transitions')
     t = tr.timestamps_s
     valid = np.flatnonzero(arm.valid)
+    if len(valid) < 2:
+        raise ValueError(f"{tr.episode_id}: need at least two valid {side} frames")
     knots = t[[valid[0], *[e.frame_index for e in events], valid[-1]]]
     if not np.all(np.diff(knots)>0):
         raise ValueError(f'{tr.episode_id}: phase anchors must be strictly increasing')

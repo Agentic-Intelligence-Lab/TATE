@@ -8,6 +8,7 @@ export PY=${PY:-$OPENPI_ROOT/.venv/bin/python}
 export TATE_OPENPI_ROOT="$OPENPI_ROOT"
 export DATASET=${DATASET:-cola_1103_e0r20}
 export DATASET_ROOT=${DATASET_ROOT:-$TATE_ROOT/outputs/lerobot/local/$DATASET}
+export HF_LEROBOT_HOME=${HF_LEROBOT_HOME:-$(dirname "$(dirname "$DATASET_ROOT")")}
 export ASSETS=${ASSETS:-$TATE_ROOT/outputs/openpi_assets/1103}
 export CHECKPOINTS=${CHECKPOINTS:-$TATE_ROOT/outputs/openpi_checkpoints/1103}
 export WEIGHTS=${WEIGHTS:?Set WEIGHTS to the PyTorch pi05_base directory}

@@ -73,7 +73,9 @@ def main():
             cap = cv2.VideoCapture(str(video))
             try:
                 fps = info["fps"]
-                if (not cap.isOpened() or int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) != len(t)
+                height, width, _ = info["features"][VIDEO_KEYS[0]]["shape"]
+                resolution = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+                if (resolution != (width, height) or not cap.isOpened() or int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) != len(t)
                         or abs(cap.get(cv2.CAP_PROP_FPS) - fps) > .05
                         or not np.allclose(t - t[0], np.arange(len(t))/fps, atol=.5/fps, rtol=0)):
                     raise ValueError(f"{video}: expected frame-synchronous {fps} Hz video and labels")

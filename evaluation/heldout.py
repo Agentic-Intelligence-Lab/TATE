@@ -32,6 +32,8 @@ def evaluate(spec, base):
     if {t.source["fingerprint"] for t, _ in pool} & {t.source["fingerprint"] for t, _ in hold}:
         raise ValueError("A held-out robot trajectory was included in fitting")
     matches = spec.get("pairs", [])
+    if matches and any(len(set(indices)) != len(indices) for indices in zip(*matches)):
+        raise ValueError("Expected distinct held-out matched pairs")
     for e, h in matches:
         if not (0 <= e < len(ego) and 0 <= h < len(hold)):
             raise ValueError("Pair index outside cohort")

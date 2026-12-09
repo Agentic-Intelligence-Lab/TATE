@@ -12,6 +12,8 @@ To recompute measurements from the **original experiment caches**, run the follo
 ```bash
 python scripts/evaluate_pose_mmd_resampled.py --repo "$PWD"
 python scripts/evaluate_arx_dtw_resampled.py --repo "$PWD"
+python scripts/paper_table.py --mmd-dir outputs/distribution_mmd_pose_r20_three_draws \
+  --dtw-dir outputs/arx_dtw_r20_three_draws
 ```
 
 ## Process a new dataset
@@ -26,10 +28,13 @@ Use Linux, Python 3.11 and FFmpeg. From the repository root:
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-# GPU video reconstruction
-python -m pip install torch torchvision projectaria-tools==1.7.1
-python -m pip install 'git+https://github.com/warmshao/WiLoR-mini.git'
-python -m preprocess.reconstruct_wilor --help
+```
+
+For GPU video reconstruction, use the separate WiLoR environment from the server (Linux x86_64, CUDA 12.1, Python 3.11). This installs the experiment's WiLoR revision and applies its Python 3.11 MANO dependency fix.
+
+```bash
+python3.11 -m venv .venv-wilor
+(source .venv-wilor/bin/activate && bash scripts/install_wilor.sh)
 ```
 
 WiLoR reconstruction also requires the WiLoR-mini pretrained assets and MANO model. Supply their directory with `--wilor-pretrained-dir`. For camera intrinsics, hand-to-TCP offsets and camera-to-arm extrinsics, prepare the rig YAML following the [calibration guide](calibration/README.md). Point `CameraCalibration_path` in a copy of `cfg/preprocess/base/Preprocess.yaml` at that file. Run all commands from the repository root.
@@ -39,7 +44,7 @@ WiLoR reconstruction also requires the WiLoR-mini pretrained assets and MANO mod
 Record one constant-frame-rate head-camera RGB MP4 per episode. For the packaging example use the same FPS, image dimensions and video format for human and robot head cameras. Robot LeRobot parquet episodes must contain measured 14-D joint states (left 6 joints and gripper, then right 6 joints and gripper), episode/frame indices and timestamps. Verify the TCP frame, joint ordering and gripper threshold for your arm using the [real-data adapter guide](real_data/README.md). For shared video files with multiple episodes use the [batch episode discovery](preprocess/BATCH_PREPROCESS.md) to extract episode intervals first.
 
 ```bash
-python -m preprocess.reconstruct_wilor --video "$VIDEO" --session "$SESSION" \
+.venv-wilor/bin/python -m preprocess.reconstruct_wilor --video "$VIDEO" --session "$SESSION" \
   --cfg "$PREPROCESS_YAML" --wilor-pretrained-dir "$WILOR_MODELS"
 python -m preprocess.export_eef --hands "$SESSION/preprocess/wilor_hands.json" \
   --camera-calibration "$RIG_YAML" --hand2gripper-mode finger_center \
@@ -72,7 +77,7 @@ Fit each active arm separately. Each NPZ stores native timestamps, target-frame 
 
 ### Evaluate new episodes
 
-For `python -m evaluation.heldout evaluation.json`, use the same ego list and a robot fitting pool of at least 20. Replace `side` with `"sides":["right"]` or both arms. Add a `holdout` list of robot FK records with the same path field. Use 60 distinct holdout episodes for the paper protocol. For trajectory-reference discrepancy add `"pairs":[[0,2],[1,0]]` etc., indexing ego and holdout lists by matched initial layouts. Only the DTW evaluation consumes these pairs. Optional `alignment` settings match the [evaluation interface](evaluation/README.md).
+For `python -m evaluation.heldout evaluation.json`, use the same ego list and a robot fitting pool of at least 20. Replace `side` with `"sides":["right"]` or both arms. Add a `holdout` list of robot FK records with the same path field. Use 60 distinct holdout episodes for the paper protocol. For trajectory-reference discrepancy add `"pairs":[[0,2],[1,0]]` etc., indexing ego and holdout lists by matched initial layouts. Only the DTW evaluation consumes these pairs. For the paper DTW segment, set `"alignment":{"segment":{"start_event":"first","end_event":"last"}}` for cube and bowl. Use event indices 0 and 2 for cola, or 0 and 3 for drawer. Other `alignment` settings match the [evaluation interface](evaluation/README.md).
 
 The evaluator samples three 20-demo fits, computes pose MMD² over 200 balanced subsets and reports a disjoint Real–Real reference. Multiply the reported MMD² by 1000 for the table units. For supplied pairs it also reports accumulated DTW position cost in mm divided by average valid sample count, and mean geodesic orientation error in degrees.
 
@@ -98,7 +103,13 @@ git clone --recurse-submodules https://github.com/Physical-Intelligence/openpi.g
 (cd thirdparty/openpi && git checkout 215abfb217dbac7d5f1273282331b9b1866c0479 && git submodule update --init --recursive && GIT_LFS_SKIP_SMUDGE=1 uv sync && uv pip install torchcodec==0.5.0)
 ```
 
-Apply OpenPI's PyTorch transformers replacement as described in its pinned README, and obtain its PyTorch π0.5 base weights. Set `WEIGHTS` to the directory containing `model.safetensors`. On a CUDA host run:
+Install the OpenPI transformer files in this dedicated environment:
+
+```bash
+(cd thirdparty/openpi && cp -r src/openpi/models_pytorch/transformers_replace/. .venv/lib/python3.11/site-packages/transformers/)
+```
+
+Obtain the OpenPI-compatible PyTorch π0.5 base weights. Set `WEIGHTS` to the directory containing `model.safetensors`. On a CUDA host run:
 
 ```bash
 TATE_ROOT="$PWD" DATASET=my_task WEIGHTS="$WEIGHTS" PER_GPU_BS=8 NUM_EPOCHS=10 \

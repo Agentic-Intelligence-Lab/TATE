@@ -77,7 +77,7 @@ python -m preprocess.new_task prepare
 bash scripts/train_arx_pi05_state.sh
 ```
 
-Prepare extracts scene features, runs WiLoR and Hand2Gripper with the **source** profile, computes FK with the **target** profile, fits one TATE model per active arm and packages training episodes into `outputs/task-prepare/local/task/`. Policy actions link consecutive valid frames in the target frame. Training reads this directory and writes run-local normalization assets and checkpoints.
+Prepare extracts scene features, runs WiLoR and Hand2Gripper with the **source** profile, reads measured flange poses or computes FK with the **target** profile, fits one TATE model per active arm and packages training episodes into `outputs/task-prepare/local/task/`. Policy actions link consecutive valid frames in the target frame. Training reads this directory and writes run-local normalization assets and checkpoints.
 
 For a separate run use `python -m preprocess.new_task prepare examples/new_task.yaml outputs/run-2`. Both preview and prepare require a fresh output directory. Point `DATASET_ROOT`, `ASSETS`, and `CHECKPOINTS` at the corresponding directories for a custom training run.
 

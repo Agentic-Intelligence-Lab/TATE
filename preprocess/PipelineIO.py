@@ -701,7 +701,7 @@ def export_eef_from_cache(
         "kinematic_limits": {
             "linear_speed_m_s": linear_limit,
             "angular_speed_rad_s": angular_limit,
-            "applied_to": "exported ARX TCP target",
+            "applied_to": "exported TCP target",
         },
         "arm_transforms": transform_meta,
         "eef_frame_in_scene": transform_meta["T_eef_frame_in_scene"],

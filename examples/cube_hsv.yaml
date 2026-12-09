@@ -1,19 +1,19 @@
-# Paths are relative to this YAML. Copy it beside your recordings.
+# Uses the same recording and model layout as new_task.yaml.
 prompt: pick up the red cube and place it on the blue plate
 sides: [right]
 events: [open, close, open]  # transitions after the episode starts
 source_robot: ../cfg/robots/arx.yaml
 target_robot: ../cfg/robots/arx.yaml
-wilor_models: models/wilor_mini
+wilor_models: ../models/wilor_mini
 ego:
-  ids: [0, 1, 2, 3, 4, 5]
-  video: human/{id:03d}.mp4
+  ids: auto
+  video: ../data/human/{id:03d}.mp4
 robot:
-  ids: [0, 1, 2, 3, 4, 5]
+  ids: auto
   holdout_ids: []
-  info: robot/meta/info.json
-  parquet: robot/data/chunk-000/file-{id:03d}.parquet
-  video: robot/videos/observation.images.head/chunk-000/file-{id:03d}.mp4
+  info: ../data/robot/meta/info.json
+  parquet: ../data/robot/data/chunk-000/file-{id:03d}.parquet
+  video: ../data/robot/videos/observation.images.head/chunk-000/file-{id:03d}.mp4
 scene:
   right:
     object:

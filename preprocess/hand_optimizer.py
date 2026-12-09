@@ -7,19 +7,19 @@ Project Aria Hand Kinematics Optimizer (AriaHandsOptimizer.py)
 ====================================================================================================
 
 Description:
-    This module provides a multi-stage optimization pipeline to refine raw world-space 
-    hand trajectories. It implements temporal smoothing for both positions (3D) and 
-    orientations (SO3) to produce jitter-free kinematics suitable for training and 
+    This module provides a multi-stage optimization pipeline to refine raw world-space
+    hand trajectories. It implements temporal smoothing for both positions (3D) and
+    orientations (SO3) to produce jitter-free kinematics suitable for training and
     biomechanical analysis.
 
 Core Functionalities:
-    1.  Trajectory Smoothing: Uses Savitzky-Golay (SG) filters for linear positions 
+    1.  Trajectory Smoothing: Uses Savitzky-Golay (SG) filters for linear positions
         and Exponential Moving Average (EMA) for rotational basis vectors.
-    2.  Gap Filling: Performs linear interpolation on short temporal gaps to maintain 
+    2.  Gap Filling: Performs linear interpolation on short temporal gaps to maintain
         data continuity before applying filters.
-    3.  Pose Reconstruction: Rebuilds optimized "Gripper-like" midpoint frames using 
+    3.  Pose Reconstruction: Rebuilds optimized "Gripper-like" midpoint frames using
         smoothed MCP (Metacarpophalangeal) bases for high stability.
-    4.  Velocity Estimation: Derives linear and angular velocities from optimized 
+    4.  Velocity Estimation: Derives linear and angular velocities from optimized
         trajectories using central differences and rotational log-mapping (Rotvec).
 
 Technical Specifics:
@@ -35,12 +35,12 @@ from typing import Optional, List, Tuple, Any
 from scipy.signal import savgol_filter
 from scipy.spatial.transform import Rotation as R
 
-from preprocess.AriaHandsTypes import MidpointFrameBuilder, AriaHandData, AriaHands
+from preprocess.hand_types import MidpointFrameBuilder, AriaHandData, AriaHands
 
 
 class SimpleSmoother:
     """
-    Utility class for trajectory-level smoothing. 
+    Utility class for trajectory-level smoothing.
     Handles 1D and 3D signal filtering and gap management.
     """
 
@@ -80,7 +80,7 @@ class SimpleSmoother:
         """
         x = x.copy()
         nan = np.isnan(x)
-        if np.sum(~nan) < 2: 
+        if np.sum(~nan) < 2:
             return x
         idx = np.arange(len(x))
         x[nan] = np.interp(idx[nan], idx[~nan], x[~nan])
@@ -100,9 +100,9 @@ class SimpleSmoother:
         out = xyz.copy()
         out[~valid] = np.nan
         idx_valid = np.where(valid)[0]
-        if len(idx_valid) < 2: 
+        if len(idx_valid) < 2:
             return out
-            
+
         for a, b in zip(idx_valid[:-1], idx_valid[1:]):
             gap = b - a - 1
             if 0 < gap <= self.fill_max_gap:
@@ -123,17 +123,17 @@ class SimpleSmoother:
         """
         if len(pos) < self.min_valid_frames or np.sum(valid) < self.min_valid_frames:
             return pos.copy()
-        
+
         # 1. Fill small gaps before filtering
         p = self._fill_gaps_xyz(pos, valid)
         out = p.copy()
-        
+
         # 2. Window size adjustment (must be odd and <= length)
         w = self.sg_window
         if w % 2 == 0: w += 1
         w = min(w, len(p) if len(p) % 2 == 1 else len(p) - 1)
-        
-        if w < 5: 
+
+        if w < 5:
             return np.nan_to_num(out, nan=0.0)
 
         # 3. Apply Savitzky-Golay axis-by-axis
@@ -148,7 +148,7 @@ class SimpleSmoother:
 
 class AriaHandsOptimizer:
     """
-    Orchestrates the hand kinematics optimization process, handling both 
+    Orchestrates the hand kinematics optimization process, handling both
     hands across full sequences.
     """
 
@@ -201,7 +201,7 @@ class AriaHandsOptimizer:
                 frames = aria_hands.hands[s:e]
                 hands = [getattr(fr, hand_attr) for fr in frames]
                 valid_mask = np.array([h is not None for h in hands], dtype=bool)
-                
+
                 # --- Step 1: Position Smoothing (Savitzky-Golay) ---
                 wrist_pos_raw = self._get_raw_pos_array(hands, "wrist_pose_raw_world")
                 thumb_pos_raw = self._get_raw_pos_array(hands, "thumb_translation_raw_world")
@@ -214,7 +214,7 @@ class AriaHandsOptimizer:
                 index_pos_opt = self.smoother.optimize_positions(index_pos_raw, valid_mask)
                 thumb_base_opt = self.smoother.optimize_positions(thumb_base_raw, valid_mask)
                 index_base_opt = self.smoother.optimize_positions(index_base_raw, valid_mask)
-                
+
                 mid_pos_opt = 0.5 * (thumb_pos_opt + index_pos_opt)
                 mid_pos_limited = self._limit_position_steps(
                     mid_pos_opt,
@@ -245,12 +245,12 @@ class AriaHandsOptimizer:
                     # A. Update Wrist Pose (Smoothed Position + EMA Orientation)
                     h.wrist_pose_opt_world = np.eye(4)
                     h.wrist_pose_opt_world[:3, 3] = wrist_pos_opt[k]
-                    
+
                     if h.wrist_pose_raw_world is not None:
                         wr_raw_R = h.wrist_pose_raw_world[:3, :3]
                         wr_x, wrist_x_ema = self._ema_unit_vec(wr_raw_R[:, 0], wrist_x_ema, alpha=self.cfg.smooth_ema_alpha_x)
                         wr_y, wrist_y_ema = self._ema_unit_vec(wr_raw_R[:, 1], wrist_y_ema, alpha=self.cfg.smooth_ema_alpha_y)
-                        
+
                         # Gram-Schmidt Orthonormalization for Wrist
                         wr_z = np.cross(wr_x, wr_y)
                         wr_z /= (np.linalg.norm(wr_z) + 1e-6)
@@ -274,23 +274,23 @@ class AriaHandsOptimizer:
                     # C. Update Midpoint Pose (Smoothed Position + Gripper Frame Rebuild)
                     # Reconstruct Gripper Frame using smoothed rigid MCP bases
                     mid_R_rebuild = self.mid_builder.build(
-                        thumb_w=thumb_pos_opt[k], 
-                        index_w=index_pos_opt[k], 
-                        thumb_base_w=thumb_base_opt[k], 
-                        index_base_w=index_base_opt[k], 
-                        wrist_w=wrist_pos_opt[k], 
-                        midpoint_w=mid_pos_opt[k], 
+                        thumb_w=thumb_pos_opt[k],
+                        index_w=index_pos_opt[k],
+                        thumb_base_w=thumb_base_opt[k],
+                        index_base_w=index_base_opt[k],
+                        wrist_w=wrist_pos_opt[k],
+                        midpoint_w=mid_pos_opt[k],
                         prev_R=mid_prev_R
                     )
 
                     # Fallback to smoothed wrist orientation if construction fails
-                    if mid_R_rebuild is None: 
+                    if mid_R_rebuild is None:
                         mid_R_rebuild = mid_prev_R if mid_prev_R is not None else h.wrist_pose_opt_world[:3, :3]
 
                     # EMA Smoothing for Midpoint basis vectors
                     mid_x, mid_x_ema = self._ema_unit_vec(mid_R_rebuild[:, 0], mid_x_ema, alpha=self.cfg.smooth_ema_alpha_x)
                     mid_y, mid_y_ema = self._ema_unit_vec(mid_R_rebuild[:, 1], mid_y_ema, alpha=self.cfg.smooth_ema_alpha_y)
-                    
+
                     # Gram-Schmidt Orthonormalization for Midpoint
                     mid_z = np.cross(mid_x, mid_y)
                     mid_z /= (np.linalg.norm(mid_z) + 1e-6)
@@ -302,7 +302,7 @@ class AriaHandsOptimizer:
                         float(getattr(self.cfg, "opt_w_limit", 0.0)),
                         self.dt,
                     )
-                    
+
                     h.midpoint_translation_opt_world = mid_pos_opt[k]
                     h.midpoint_pose_opt_world = np.eye(4)
                     h.midpoint_pose_opt_world[:3, :3] = mid_R_opt
@@ -351,7 +351,7 @@ class AriaHandsOptimizer:
         res = []
         for h in hands:
             val = getattr(h, attr_name) if h else None
-            if val is not None and val.shape == (4, 4): 
+            if val is not None and val.shape == (4, 4):
                 val = val[:3, 3]
             res.append(val if val is not None else np.zeros(3))
         return np.array(res)
@@ -380,14 +380,14 @@ class AriaHandsOptimizer:
         """
         v = np.asarray(v, dtype=np.float64)
         v /= (np.linalg.norm(v) + 1e-6)
-        
-        if v_ema is None: 
+
+        if v_ema is None:
             return v, v.copy()
-            
+
         # Ensure sign consistency to prevent 180-degree jumps during smoothing
-        if float(np.dot(v, v_ema)) < 0.0: 
+        if float(np.dot(v, v_ema)) < 0.0:
             v = -v
-            
+
         v_new = (1.0 - float(alpha)) * v_ema + float(alpha) * v
         v_new /= (np.linalg.norm(v_new) + 1e-6)
         return v_new, v_new.copy()
@@ -421,14 +421,14 @@ class AriaHandsOptimizer:
             if h is None:
                 prev_R = None
                 continue
-            
+
             curr_pose = h.wrist_pose_opt_world if key == "wrist" else h.midpoint_pose_opt_world
             if curr_pose is None:
                 prev_R = None
                 continue
-                
+
             curr_R = curr_pose[:3, :3]
-            
+
             if prev_R is None:
                 ang_vel = np.zeros(3)
             else:
@@ -439,8 +439,8 @@ class AriaHandsOptimizer:
                     ang_vel = R_lib.from_matrix(rel_rot_mat).as_rotvec() / dt
                 except Exception:
                     ang_vel = np.zeros(3)
-            
+
             if key == "wrist": h.wrist_ang_vel_opt_world = ang_vel
             else: h.midpoint_ang_vel_opt_world = ang_vel
-                
+
             prev_R = curr_R.copy()

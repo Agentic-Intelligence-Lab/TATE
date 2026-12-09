@@ -21,7 +21,6 @@ def main() -> None:
         mps_path=args.session,
         cfg_path=args.cfg,
         video_path=args.video,
-        export_video=False,
         start_frame=args.start_frame,
         max_frames=args.max_frames,
         wilor_pretrained_dir=args.wilor_pretrained_dir,

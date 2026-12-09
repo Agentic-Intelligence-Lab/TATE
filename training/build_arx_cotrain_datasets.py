@@ -32,7 +32,7 @@ from real_data.arx_lerobot_adapter import (
     ArxForwardKinematics,
     DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW,
 )
-from preprocess.batch.dataset import materialize_video_segment
+from training.video_segments import materialize_video_segment
 
 
 OUTPUT_ROOT = REPO_ROOT / "outputs" / "lerobot"

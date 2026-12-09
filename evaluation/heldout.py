@@ -42,7 +42,9 @@ def evaluate(spec, base):
     for seed in (112601, 112602, 112603):
         selected = np.random.default_rng(seed).choice(len(pool), 20, replace=False)
         features = {name: [] for name in ("raw", "target", "transformed")}
-        errors = {"raw": [], "transformed": []}
+        errors = {"transformed": []}
+        if spec.get("compare_raw", True):
+            errors["raw"] = []
         for side in sides:
             def pack(rows):
                 return [packed(tr, side, spec["events"]) for tr, _ in rows]
@@ -69,6 +71,8 @@ def evaluate(spec, base):
                 predicted = DualArmTrajectory(e, raw.timestamps_s, {side: ArmTrajectory(
                     np.column_stack((xyz, q)), arm.valid, arm.gripper_binary, ref.sides[side].frame_name)})
                 for name, tr in (("raw", raw), ("transformed", predicted)):
+                    if name not in errors:
+                        continue
                     path = align_pair(tr, ref, side, spec.get("alignment", {}))
                     angle = _rotation_errors_deg(path.ego.pose_xyzw[path.ego_indices, 3:],
                                                  path.real.pose_xyzw[path.real_indices, 3:]).mean()

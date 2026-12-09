@@ -62,7 +62,7 @@ def dataset_action_mask(dataset_root: str | Path) -> list[bool]:
     """Read the 16-D loss mask written by the ARX cotrain exporter."""
     info_path = Path(dataset_root).expanduser() / "meta" / "info.json"
     info = json.loads(info_path.read_text(encoding="utf-8"))
-    mask = (info.get("arx_eef") or {}).get("default_action_mask")
+    mask = (info.get("tate_eef") or info.get("arx_eef") or {}).get("default_action_mask")
     if mask is None:
         return [True] * ACTION_DIM
     if not isinstance(mask, list) or len(mask) != ACTION_DIM:

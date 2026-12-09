@@ -74,7 +74,8 @@ def _dataset_action_mask(dataset_root: Path) -> list[bool]:
     info_path = dataset_root / "meta" / "info.json"
     if not info_path.is_file():
         raise FileNotFoundError(f"missing dataset metadata: {info_path}")
-    mask = (json.loads(info_path.read_text(encoding="utf-8")).get("arx_eef") or {}).get("default_action_mask")
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    mask = (info.get("tate_eef") or info.get("arx_eef") or {}).get("default_action_mask")
     if mask is None:
         return [True] * ACTION_DIM
     if not isinstance(mask, list) or len(mask) != ACTION_DIM or not any(mask):

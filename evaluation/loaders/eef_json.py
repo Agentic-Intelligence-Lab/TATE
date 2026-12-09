@@ -30,8 +30,8 @@ def load_eef_json(path: str | Path, episode_id: int | str | None = None) -> Dual
     data = read_json(path)
     require_schema(data, "tate.dual_arm_eef", 2, path)
     convention = data.get("eef_coordinate_convention") or {}
-    if convention.get("pose_semantics") != "arx_tcp":
-        raise SchemaError(f"{path}: EEF pose_semantics must be 'arx_tcp'")
+    if convention.get("pose_semantics") not in ("arx_tcp", "robot_tcp"):
+        raise SchemaError(f"{path}: EEF pose_semantics must describe a robot TCP")
     frames = data.get("frames")
     if not isinstance(frames, list) or not frames:
         raise SchemaError(f"{path}: frames must be a non-empty list")
@@ -51,8 +51,8 @@ def load_eef_json(path: str | Path, episode_id: int | str | None = None) -> Dual
             hand = frame.get(key)
             if hand is None:
                 continue
-            if hand.get("pose_semantics", "arx_tcp") != "arx_tcp":
-                raise SchemaError(f"{path}: {key} frame {index} is not an ARX TCP pose")
+            if hand.get("pose_semantics", "arx_tcp") not in ("arx_tcp", "robot_tcp"):
+                raise SchemaError(f"{path}: {key} frame {index} is not a robot TCP pose")
             pose = hand.get("tcp_pose_eef_frame")
             if pose is None:
                 pose = hand.get("eef_pose_world")
@@ -69,6 +69,8 @@ def load_eef_json(path: str | Path, episode_id: int | str | None = None) -> Dual
         if len(frame_names) > 1:
             raise SchemaError(f"{path}: inconsistent {side} EEF frames: {sorted(frame_names)}")
         frame_name = next(iter(frame_names), str(configured_frames.get(side) or ""))
+        if not frame_name and not valid.any() and side not in configured_frames:
+            continue
         if not frame_name:
             raise SchemaError(f"{path}: no frame name for {side}")
         sides[side] = ArmTrajectory(

@@ -6,17 +6,17 @@ export TATE_ROOT=${TATE_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 export OPENPI_ROOT=${OPENPI_ROOT:-$TATE_ROOT/thirdparty/openpi}
 export PY=${PY:-$OPENPI_ROOT/.venv/bin/python}
 export TATE_OPENPI_ROOT="$OPENPI_ROOT"
-export DATASET=${DATASET:-cola_1103_e0r20}
-export DATASET_ROOT=${DATASET_ROOT:-$TATE_ROOT/outputs/lerobot/local/$DATASET}
+export DATASET=${DATASET:-task}
+export DATASET_ROOT=${DATASET_ROOT:-$TATE_ROOT/outputs/task-prepare/local/$DATASET}
 export HF_LEROBOT_HOME=${HF_LEROBOT_HOME:-$(dirname "$(dirname "$DATASET_ROOT")")}
-export ASSETS=${ASSETS:-$TATE_ROOT/outputs/openpi_assets/1103}
-export CHECKPOINTS=${CHECKPOINTS:-$TATE_ROOT/outputs/openpi_checkpoints/1103}
-export WEIGHTS=${WEIGHTS:?Set WEIGHTS to the PyTorch pi05_base directory}
+export ASSETS=${ASSETS:-$TATE_ROOT/outputs/task-prepare/assets}
+export CHECKPOINTS=${CHECKPOINTS:-$TATE_ROOT/outputs/task-prepare/checkpoints}
+export WEIGHTS=${WEIGHTS:-$TATE_ROOT/models/pi05_base}
 
 PER_GPU_BS=${PER_GPU_BS:-32}
 NUM_EPOCHS=${NUM_EPOCHS:-10}
 EXP_NAME=${EXP_NAME:-${DATASET}_state_ep${NUM_EPOCHS}}
-export WANDB_PROJECT=${WANDB_PROJECT:-lifego}
+export WANDB_PROJECT=${WANDB_PROJECT:-tate}
 export WANDB_MODE=${WANDB_MODE:-offline}
 export WANDB_DIR=${WANDB_DIR:-$TATE_ROOT/wandb}
 

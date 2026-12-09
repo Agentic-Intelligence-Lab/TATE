@@ -14,7 +14,7 @@ from training.build_arx_cotrain_datasets import (
 )
 
 
-def labels(base, row, sides):
+def labels(base, row, sides, frames=None):
     arms = {}
     if row["domain"] == "real":
         trajectory = load_real_fk_json(base / row["fk"])
@@ -34,7 +34,7 @@ def labels(base, row, sides):
     valid = np.ones(len(times), dtype=bool)
     state = np.tile(CANONICAL_ARM, (len(times), 2))
     for side, (t, pose, grip, mask, frame) in arms.items():
-        if frame != f"{side}_flange_zero" or not np.array_equal(t, times):
+        if frame != (frames[side] if frames else f"{side}_flange_zero") or not np.array_equal(t, times):
             raise ValueError("Arm reference frame or timestamps disagree")
         start = 0 if side == "left" else 8
         valid &= mask
@@ -68,7 +68,7 @@ def main():
         writer = DatasetWriter(root, info, task, "train", "mixed", "head_only", ids["ego"],
                                ids["real"], eef_mask(sides), "manifest", False)
         for row in spec["episodes"]:
-            t, state, valid = labels(base, row, sides)
+            t, state, valid = labels(base, row, sides, spec.get("frames"))
             video = base / row["video"]
             cap = cv2.VideoCapture(str(video))
             try:
@@ -91,9 +91,16 @@ def main():
                            source_frame_index=idx, image_mask=np.tile([True, False, False], (len(idx), 1)),
                            video_paths=dict.fromkeys(VIDEO_KEYS, video))
         writer.finish()
+        if "robot_type" in spec:
+            info_path = root / "meta/info.json"
+            metadata = json.loads(info_path.read_text())
+            metadata["robot_type"] = spec["robot_type"]
+            metadata["tate_eef"] = metadata.pop("arx_eef")
+            metadata["tate_eef"].update(coordinate_frame=spec["frames"], gripper="binary: 0=open, 1=closed")
+            info_path.write_text(json.dumps(metadata, indent=2))
         path = root / "cotrain_provenance.json"
         provenance = json.loads(path.read_text())
-        for key in ("correction", "ego_variant", "real_dataset"):
+        for key in ("correction", "ego_variant", "real_dataset", "gripper_binary_threshold_raw", "gripper_binary_comparison", "ego_gripper_binary_threshold_raw"):
             provenance.pop(key, None)
         provenance["input_manifest"] = spec
         path.write_text(json.dumps(provenance, indent=2))

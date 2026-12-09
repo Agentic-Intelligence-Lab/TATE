@@ -1,82 +1,82 @@
 # TATE
 
-**Teleoperation-Anchored Transformation of Egocentric Data for Robot Learning.** TATE uses unpaired demonstrations from a target robot to transform gripper trajectories reconstructed from egocentric human videos into action supervision for that robot. The original videos supply the policy images.
+TATE uses unpaired target-robot demonstrations to transform gripper trajectories reconstructed from egocentric videos into action supervision. A task identifies a **source robot i** (the ego recording rig and its hand-to-TCP convention) and a **target robot j** (the action space used by the policy). Original human images accompany the transformed labels.
 
-## 1. Set up the environment
+## 1. Configure the environment
 
-On a Linux x86_64 GPU host, install Python 3.11 with venv support, Git, FFmpeg with shared libraries, and uv. The WiLoR environment uses CUDA 12.1 PyTorch wheels. From the repository root, run:
+From the repository root on Linux x86_64 with Python 3.11, Git, FFmpeg shared libraries, uv and a CUDA-capable GPU:
 
 ```bash
 bash setup_environment.sh
 source .venv/bin/activate
+.venv-wilor/bin/huggingface-cli download IDEA-Research/grounding-dino-tiny \
+  --revision a2bb814dd30d776dcf7e30523b00659f4f141c71 \
+  --include '*.json' '*.txt' '*.safetensors' --local-dir models/grounding-dino-tiny
 ```
 
-The [environment setup file](setup_environment.sh) installs the locked processing environment, WiLoR with its MANO compatibility fix, and the pinned OpenPI revision for π0.5. It keeps their Python dependencies in separate environments and selects the WiLoR interpreter during processing. Use `bash setup_environment.sh processing` on a data-processing host, or `bash setup_environment.sh training` on a dedicated training host.
+The installer prepares the core, WiLoR and OpenPI environments. Select `processing` or `training` as its argument for a single-purpose host. Existing WiLoR installations need `transformers==4.53.2` for text detection. The detector reads local weights during processing. When using manual boxes or HSV you can skip its download.
 
-Prepare the WiLoR-mini and MANO assets in a directory containing `pretrained_models/{detector.pt,wilor_final.ckpt,MANO_RIGHT.pkl,mano_mean_params.npz}`. Training also uses an OpenPI-compatible PyTorch π0.5 base checkpoint containing `model.safetensors`.
+Place WiLoR-mini and MANO assets in `models/wilor_mini/pretrained_models/` (detector.pt, wilor_final.ckpt, MANO_RIGHT.pkl and mano_mean_params.npz). Put OpenPI-compatible PyTorch π0.5 weights in `models/pi05_base/` for training.
 
-## 2. Process a new dataset
+## 2. Process a new task
 
-### Describe the recordings
+### Place the recordings and select the robots
 
-Copy [examples/new_task.yaml](examples/new_task.yaml) beside your data. Set the task prompt, active arms, input paths and episode IDs. Paths in the YAML resolve relative to that file. The supplied adapter expects ARX X5 recordings:
-
-| Input | Expected format |
-| --- | --- |
-| Human | One constant-frame-rate head-camera RGB MP4 per episode. |
-| Robot | LeRobot metadata, one head-camera MP4 and one parquet per listed episode. The parquet's episode index must match its configured ID. Each measured state contains left six joints and gripper, then right six joints and gripper. |
-| Geometry | A rig YAML with camera intrinsics for the recorded resolution, camera-to-arm extrinsics and hand-to-TCP transforms. See the [calibration guide](calibration/README.md). |
-| Timing | Use the same FPS and resolution across the head videos. Each robot video must be frame-synchronous with its state rows. For multi-episode video files, [extract the episode intervals](preprocess/BATCH_PREPROCESS.md) first. |
-
-Set `events` to the **transitions** in order. For an arm that starts closed, opens, grasps the cube and releases it, use `[open, close, open]`. The runner fits each active arm independently. Include at least six healthy episodes per domain for fitting, covering comparable initial layouts in both domains. Reserve robot evaluation episodes with `robot.holdout_ids`.
-
-### Define the scene feature for the task
-
-Choose the **manipulated object** and its **placement target** in the initial head-camera view. For stacking a red cube on a blue plate, use the cube and plate. For a bimanual task, define `scene.left` and `scene.right` with the object and target relevant to each arm.
-
-In the YAML, give each landmark one or more inclusive OpenCV HSV intervals. Hue ranges from 0 to 179; saturation and value range from 0 to 255. The red-cube example uses two hue intervals because red crosses the hue boundary. Set `roi: [x, y, width, height]` to the reachable object area in your recordings. The 640 × 480 cube example uses a tabletop ROI to exclude hands entering from below. Set `min_pixels` to reject tiny detections. When camera appearance differs, put separate `object` and `target` rules under `scene.right.ego` and `scene.right.robot`, keeping the landmark identities consistent.
-
-For each episode the runner reads the **first frame**, takes the largest connected component of each mask, and measures their pixel centroids. Its two-dimensional scene feature is:
+The default task uses this layout, relative to the checkout:
 
 ```text
-s = [(object_u − target_u) / target_box_width,
-     (object_v − target_v) / target_box_height]
+data/human/000.mp4
+data/human/001.mp4
+data/robot/meta/info.json
+data/robot/data/chunk-000/file-000.parquet
+data/robot/videos/observation.images.head/chunk-000/file-000.mp4
+cfg/robots/arx.yaml
+examples/new_task.yaml
 ```
 
-For example, a cube 40 pixels right and 10 pixels above the centroid of a 100 × 50 pixel plate gives `[0.4, -0.2]`. Each domain uses its own frame's target bounding box. The descriptor assumes comparable camera viewpoints and target geometry. Tasks with visually inseparable landmarks need a different mask extractor; the [scene extraction module](preprocess/task_scene.py) passes the centroids and target box to the same descriptor calculation.
+Provide one constant-FPS head video per demonstration and one measured-state parquet per robot episode. Match video resolution and FPS across domains. Episode IDs are discovered independently from filenames. For other layouts or selected subsets, edit the video/parquet patterns or list IDs explicitly. The packaged recipe uses head-only images and up to two arms. At least six healthy fitting episodes per domain are required.
 
-Preview the masks **before** running WiLoR:
+In [the task YAML](examples/new_task.yaml), set the language prompt, active sides and gripper transitions (for example, an initially closed gripper opens, grasps, then releases). Set `source_robot` and `target_robot` independently. They can be the same profile. Paths in task files resolve relative to the YAML. A profile's calibration, model and EEF configuration paths resolve relative to that profile.
+
+**Adding hardware.** Copy [the ARX adapter](cfg/robots/arx.yaml) to a new YAML with its own `id`. Supply measured geometry for your robot. The bundled calibration is specific to the original camera mounting and TCP.
+
+| Profile input | How it is used |
+| --- | --- |
+| Source `calibration`, `eef_config` | Camera intrinsics, camera-to-arm extrinsics, per-arm output frame and `extra_transforms.T_tcp_in_hand` convert WiLoR hand reconstruction to source TCP poses. The EEF config selects the grasp convention and motion limits. |
+| Target `model` | MuJoCo-loadable MJCF or URDF, including its meshes. In each active arm list scalar model joints and corresponding measured LeRobot field names in the same order (radians/metres). Select the vector with `state_column`; unnamed vectors need explicit `state_names` in recorded column order. |
+| Target TCP and frame | Set one of `tcp_site` (MJCF) or `tcp_body` (named link retained by the URDF importer). Optional rigid 4×4 `T_tcp_in_tip` maps the TCP into that tip's coordinates. In the target calibration set `eef_frame` and `T_eef_frame_in_scene` for each arm. FK computes inverse(output frame in scene) × tip in scene × TCP in tip. |
+| Target `gripper` | Give the measured field name, open and closed raw values, and a threshold strictly between them. Either direction of travel is supported. Binary labels are 0 open and 1 closed. |
+
+The transform fits positions and orientations from unpaired trajectories in their respective frames. The resulting model records the source and target robot IDs and frames. Use `ego.eef` with a path pattern to reuse reconstructed source trajectories when tuning a task. Legacy task files with a single `rig` use the original ARX profile for both domains.
+
+### Identify the object and its destination
+
+For the default text detector, name two visible landmarks per arm in ordinary English:
+
+```yaml
+scene:
+  method: text
+  model: ../models/grounding-dino-tiny
+  right: {object: red cube, target: blue plate}
+```
 
 ```bash
-python -m preprocess.new_task preview /data/cube/task.yaml outputs/cube-preview
+python -m preprocess.new_task preview
 ```
 
-Inspect the JPEGs under `outputs/cube-preview/scenes/{ego,robot}/`. Green marks the object, blue marks the target, and white dots show their centroids. Check representative near, far, left and right layouts in both domains. Adjust thresholds or ROIs if a mask follows the gripper, table or another object. Each invocation takes a new output directory.
+Inspect the first-frame overlays under `outputs/task-preview/scenes/`. The highest-scoring detection for each phrase supplies a pixel box and its center. `detections.json` records both, in the order of `detection-input.json`; `scenes.json` indexes descriptors by domain, episode ID and side. The two values are the horizontal and vertical object-to-target center differences divided by the target box width and height. Use a shared viewpoint convention and comparable scene layouts across domains. Box centers can differ from mask centroids for asymmetric objects.
 
-### Reconstruct, transform and package
+When the model confuses similar objects, supply `scene.boxes` pointing to a JSON file with pixel `[xmin,ymin,xmax,ymax]` overrides. Example: `{"ego":{"0":{"right":{"object":[130,80,165,115]}}}}`. Use `method: boxes` with both boxes for every episode for an offline manual workflow. A color-mask alternative retains the original mask-centroid descriptor. See [the HSV task](examples/cube_hsv.yaml).
+
+### Transform, evaluate and train
 
 ```bash
-python -m preprocess.new_task prepare /data/cube/task.yaml outputs/cube-run
+python -m preprocess.new_task prepare
+bash scripts/train_arx_pi05_state.sh
 ```
 
-This runs WiLoR on human videos, converts hands to EEF trajectories with Hand2Gripper, and computes target-robot TCP references from measured joints using FK. It fits TATE using the scene features and the configured gripper events, applies it to each human episode, and packages the result with the selected robot demonstrations.
+Prepare extracts scene features, runs WiLoR and Hand2Gripper with the **source** profile, computes FK with the **target** profile, fits one TATE model per active arm and packages training episodes into `outputs/task-prepare/local/task/`. Policy actions link consecutive valid frames in the target frame. Training reads this directory and writes run-local normalization assets and checkpoints.
 
-If you change only the scene rules, you can reuse the previous Hand2Gripper sidecars. Add an `eef` path pattern under `ego`, such as `/data/previous-run/ego/{id}/eef.json`, and prepare into a new directory.
+For a separate run use `python -m preprocess.new_task prepare examples/new_task.yaml outputs/run-2`. Both preview and prepare require a fresh output directory. Point `DATASET_ROOT`, `ASSETS`, and `CHECKPOINTS` at the corresponding directories for a custom training run.
 
-Under `outputs/cube-run/` you get `scenes.json` and mask previews, per-arm `model-*.json`, native-time transformed labels in `ego/<id>/<side>.npz`, and the training dataset in `local/task/`. The dataset uses the next contiguous frame as the action target, splits at invalid frames, and masks the wrist views.
-
-### Evaluate or train
-
-For pose-distribution MMD, list at least 20 fitting robot episodes and four additional holdout episodes. To also compute DTW position and orientation discrepancy, add explicit matched episode-ID pairs to the task YAML before preparing it, for example `pairs: [[2, 31], [5, 42]]` where 31 and 42 are holdout robot IDs. Run:
-
-```bash
-python -m evaluation.heldout outputs/cube-run/evaluation.json > outputs/cube-run/metrics.json
-```
-
-To train π0.5 on the packaged dataset, set the base weights and use run-specific normalization and checkpoint directories:
-
-```bash
-RUN="$PWD/outputs/cube-run"
-DATASET=task DATASET_ROOT="$RUN/local/task" ASSETS="$RUN/assets" CHECKPOINTS="$RUN/checkpoints" \
-  WEIGHTS=/models/pi05_base PER_GPU_BS=8 NUM_EPOCHS=10 bash scripts/train_arx_pi05_state.sh
-```
+For evaluation, reserve robot IDs via `robot.holdout_ids` (at least 20 fitting and four holdout robot episodes). Optional `pairs` specify matched ego and holdout IDs for reference DTW. Run `python -m evaluation.heldout outputs/task-prepare/evaluation.json`. Cross-robot evaluations report transformed/target metrics; the raw baseline requires comparable source and target frames.

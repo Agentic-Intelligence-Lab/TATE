@@ -99,7 +99,7 @@ def load_arm_camera_transforms(
     eef_in_arm: dict[str, np.ndarray] = {}
     eef_in_scene: dict[str, np.ndarray | None] = {}
     frame_names: dict[str, str] = {}
-    for side in ("right", "left"):
+    for side in arm_cfg:
         side_cfg = arm_cfg.get(side) or {}
         key = f"T_cam_in_{side}_arm_base"
         if side_cfg.get(key) is None:
@@ -372,18 +372,20 @@ def _load_tcp_local_transforms(
     hand2gripper_mode: str = FingerCenter.MODE_NAME,
 ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
     extra = calibration.get("extra_transforms") or {}
+    configured_by_side = extra.get("T_tcp_in_hand") or {}
+    sides = tuple((calibration.get("arm_extrinsics") or {}).keys()) or ("right", "left")
+    fallback = np.eye(4) if all(s in configured_by_side for s in sides) else None
     T_hand_to_ee = _validate_rigid_transform(
-        extra.get("T_hand_to_ee"), "extra_transforms.T_hand_to_ee"
+        extra.get("T_hand_to_ee", fallback), "extra_transforms.T_hand_to_ee"
     )
     T_ee_axis_correct = _validate_rigid_transform(
-        extra.get("T_ee_axis_correct"), "extra_transforms.T_ee_axis_correct"
+        extra.get("T_ee_axis_correct", fallback), "extra_transforms.T_ee_axis_correct"
     )
     legacy_transform = T_hand_to_ee @ T_ee_axis_correct
-    configured_by_side = extra.get("T_tcp_in_hand") or {}
     transforms: dict[str, np.ndarray] = {}
     sources: dict[str, str] = {}
     convention_adjustments: dict[str, Any] = {}
-    for side in ("right", "left"):
+    for side in sides:
         configured = configured_by_side.get(side)
         if configured is None:
             transforms[side] = legacy_transform.copy()
@@ -423,6 +425,7 @@ def _target_to_eef_record(
     T_cam_in_output: np.ndarray,
     T_tcp_in_hand: np.ndarray,
     frame_name: str,
+    semantics: str = "arx_tcp",
 ) -> dict[str, Any] | None:
     if target is None:
         return None
@@ -432,7 +435,7 @@ def _target_to_eef_record(
     return {
         "is_right": side == "right",
         "eef_frame": frame_name,
-        "pose_semantics": "arx_tcp",
+        "pose_semantics": semantics,
         "confidence": safe_list(target.confidence),
         "grasp_state": int(target.grasp_state),
         "grasp_ratio": safe_list(target.grasp_ratio),
@@ -617,12 +620,13 @@ def export_eef_from_cache(
                 if grasp_target is not None:
                     target.grasp_state = grasp_target.grasp_state
                     target.grasp_ratio = grasp_target.grasp_ratio
-            output_frame[hand_key] = _target_to_eef_record(
+            output_frame[hand_key] = None if target is None else _target_to_eef_record(
                 target,
                 side,
                 arm_transforms[side],
                 tcp_local_transforms[side],
                 frame_names[side],
+                calibration.get("pose_semantics", "arx_tcp"),
             )
         frames.append(output_frame)
 
@@ -669,7 +673,7 @@ def export_eef_from_cache(
         "k": cache.get("K"),
         "d": cache.get("d"),
         "eef_coordinate_convention": {
-            "pose_semantics": "arx_tcp",
+            "pose_semantics": calibration.get("pose_semantics", "arx_tcp"),
             "tcp_orientation_applied": True,
             "per_side_frames": frame_names,
             "axes": "right-handed, z-up, +x forward, +y left",

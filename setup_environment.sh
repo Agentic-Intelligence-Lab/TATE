@@ -25,7 +25,7 @@ for filename, old, new in (
 import chumpy
 PY
 python -m pip install smplx==0.1.28 timm==1.0.29 einops==0.8.2 ultralytics==8.4.153 \
-  opencv-python==5.0.0.93 huggingface_hub==0.36.2 scikit-image==0.26.0 roma==1.6.1 \
+  opencv-python==5.0.0.93 huggingface_hub==0.36.2 transformers==4.53.2 scikit-image==0.26.0 roma==1.6.1 \
   projectaria-tools==1.7.1 python-box==7.4.1 ImageIO==2.37.4 PyYAML==6.0.3 tqdm==4.70.1 matplotlib==3.11.2
 python -m pip install --no-deps 'git+https://github.com/warmshao/WiLoR-mini.git@ebec42f94c389070cdd7dda6fd1bf0b4a659c960'
 python -m preprocess.reconstruct_wilor --help

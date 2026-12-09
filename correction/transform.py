@@ -45,10 +45,13 @@ def main():
         side, events = spec["side"], spec["events"]
         source, src_frame = cohort(args.manifest, spec["ego"], load_eef_json, side, events)
         target, dst_frame = cohort(args.manifest, spec["robot"], load_real_fk_json, side, events)
+        if src_frame != spec.get("source_frame", src_frame) or dst_frame != spec.get("target_frame", dst_frame):
+            raise ValueError("Episode frame does not match its robot adapter")
         model = SceneBridge().fit(*source, *target)
         with args.model.open("x") as file:
             json.dump(dict(side=side, events=events, source_frame=src_frame,
-                           target_frame=dst_frame, transform=model.artifact()), file, allow_nan=False)
+                           target_frame=dst_frame, source_robot=spec.get("source_robot"),
+                           target_robot=spec.get("target_robot"), transform=model.artifact()), file, allow_nan=False)
         return
     spec = json.loads(args.model.read_text())
     side = spec["side"]

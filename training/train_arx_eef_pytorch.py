@@ -53,14 +53,14 @@ from training.arx_eef_policy import ACTION_DIM
 from training.arx_eef_checkpoint_config import checkpoint_state_input, install_checkpoint_input_config
 
 
-DEFAULT_PI05_WEIGHT_PATH = "/mnt/workspace/sunxiaoquan/models/pi05_base"
+DEFAULT_PI05_WEIGHT_PATH = str(REPO_ROOT / "models" / "pi05_base")
 
 
 def dataset_action_mask(dataset_root: str | Path) -> list[bool]:
     """Read the dataset-level 16-D loss mask written by our cotrain exporter."""
     info_path = Path(dataset_root).expanduser() / "meta" / "info.json"
     info = json.loads(info_path.read_text(encoding="utf-8"))
-    mask = (info.get("arx_eef") or {}).get("default_action_mask")
+    mask = (info.get("tate_eef") or info.get("arx_eef") or {}).get("default_action_mask")
     if mask is None:
         return [True] * ACTION_DIM
     if not isinstance(mask, list) or len(mask) != ACTION_DIM:

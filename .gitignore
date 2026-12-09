@@ -231,3 +231,6 @@ output/
 camera_views_labeled_20261011_1705.mp4
 
 .venv-wilor/
+
+/data/
+/models/

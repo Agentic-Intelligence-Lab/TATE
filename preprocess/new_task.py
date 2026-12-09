@@ -42,30 +42,7 @@ def episode_ids(base, group):
     return sorted(ids)
 
 
-def prepare(config, output, preview_only):
-    spec = yaml.safe_load(config.read_text())
-    base = config.resolve().parent
-    sides = spec["sides"]
-    if sides not in (["left"], ["right"], ["left", "right"]):
-        raise ValueError("sides must list left, right, or both in left/right order")
-    groups = {}
-    for domain in ("ego", "robot"):
-        group = spec[domain]
-        ids = episode_ids(base, group)
-        if not ids or any(type(i) is not int or i < 0 for i in ids) or len(set(ids)) != len(ids):
-            raise ValueError(f"{domain}.ids must be unique nonnegative episode numbers")
-        groups[domain] = [
-            {"id": i, **{k: (base / group[k].format(id=i)).resolve()
-                         for k in (("video",) if domain == "ego" else ("video", "parquet"))}}
-            for i in ids
-        ]
-    holdout = set(spec["robot"].get("holdout_ids", []))
-    if not holdout.issubset(r["id"] for r in groups["robot"]):
-        raise ValueError("Every holdout ID must be in robot.ids")
-    if not preview_only and min(len(groups["ego"]), len(groups["robot"])-len(holdout)) < 6:
-        raise ValueError("Need at least six distinct fitting episodes per domain")
-    output.mkdir(parents=True, exist_ok=False)
-    wilor_python = os.environ.get("TATE_WILOR_PYTHON", ROOT / ".venv-wilor/bin/python")
+def extract_scenes(spec, base, sides, groups, output, wilor_python):
     scene = spec["scene"]
     method = scene.get("method", "hsv")
     if method not in ("hsv", "text", "boxes"):
@@ -94,6 +71,44 @@ def prepare(config, output, preview_only):
         for (row, side), detection in zip(destinations, json.loads(result.read_text()), strict=True):
             row["scene"][side] = detection["scene"]
     write(output / "scenes.json", {k: {r["id"]: r["scene"] for r in v} for k, v in groups.items()})
+
+
+def prepare(config, output, preview_only, stage="all"):
+    spec = yaml.safe_load(config.read_text())
+    base = config.resolve().parent
+    sides = spec["sides"]
+    if sides not in (["left"], ["right"], ["left", "right"]):
+        raise ValueError("sides must list left, right, or both in left/right order")
+    groups = {}
+    for domain in ("ego", "robot"):
+        group = spec[domain]
+        ids = episode_ids(base, group)
+        if not ids or any(type(i) is not int or i < 0 for i in ids) or len(set(ids)) != len(ids):
+            raise ValueError(f"{domain}.ids must be unique nonnegative episode numbers")
+        groups[domain] = [
+            {"id": i, **{k: (base / group[k].format(id=i)).resolve()
+                         for k in (("video",) if domain == "ego" else ("video", "parquet"))}}
+            for i in ids
+        ]
+    holdout = set(spec["robot"].get("holdout_ids", []))
+    if not holdout.issubset(r["id"] for r in groups["robot"]):
+        raise ValueError("Every holdout ID must be in robot.ids")
+    if not preview_only and min(len(groups["ego"]), len(groups["robot"])-len(holdout)) < 6:
+        raise ValueError("Need at least six distinct fitting episodes per domain")
+    task_input = dict(config=os.path.relpath(config.resolve(), output), spec=spec,
+                      ids={key: [row["id"] for row in rows] for key, rows in groups.items()})
+    wilor_python = os.environ.get("TATE_WILOR_PYTHON", ROOT / ".venv-wilor/bin/python")
+    if preview_only or stage == "all":
+        output.mkdir(parents=True, exist_ok=False)
+        extract_scenes(spec, base, sides, groups, output, wilor_python)
+        write(output / "task-input.json", task_input)
+    else:
+        if json.loads((output / "task-input.json").read_text()) != task_input:
+            raise ValueError("Task configuration or episode selection changed; start a fresh run")
+        scenes = json.loads((output / "scenes.json").read_text())
+        for domain, rows in groups.items():
+            for row in rows:
+                row["scene"] = scenes[domain][str(row["id"])]
     if preview_only:
         return
 
@@ -103,7 +118,7 @@ def prepare(config, output, preview_only):
     legacy_rig = (base / spec["rig"]).resolve(strict=True) if "rig" in spec else None
     source = RobotProfile(base / spec.get("source_robot", default_adapter), legacy_rig)
     target = RobotProfile(base / spec.get("target_robot", default_adapter), legacy_rig)
-    if "eef" not in spec["ego"]:
+    if stage in ("all", "hands", "eef") and "eef" not in spec["ego"]:
         if not source.rig:
             raise ValueError("The source adapter needs a measured camera calibration")
         geometry = yaml.safe_load(source.rig.read_text())
@@ -114,9 +129,6 @@ def prepare(config, output, preview_only):
         master["CameraCalibration_path"] = str(rig)
         master_path = output / "preprocess.yaml"
         master_path.write_text(yaml.safe_dump(master))
-    info = (base / spec["robot"]["info"]).resolve(strict=True)
-    fps = json.loads(info.read_text())["fps"]
-    fk = target_reader(target, json.loads(info.read_text()), sides)
     robots = dict(source_robot=source.spec["id"], target_robot=target.spec["id"])
     train = []
     for row in groups["ego"]:
@@ -126,20 +138,33 @@ def prepare(config, output, preview_only):
             row["path"] = str((base / spec["ego"]["eef"].format(id=i)).resolve(strict=True))
         else:
             row["path"] = str(session / "eef.json")
-            run(wilor_python, "preprocess.reconstruct_wilor", "--video", row["video"],
-                "--session", session, "--cfg", master_path, "--wilor-pretrained-dir", base / spec["wilor_models"])
-            run(sys.executable, "preprocess.export_eef", "--hands", session / "preprocess/wilor_hands.json",
-                "--out", row["path"], "--camera-calibration", rig, "--eef-config", source.asset("eef_config"), "--arm-mode", "bimanual" if len(sides)==2 else "single_arm",
-                "--active-sides", *sides)
+            if stage in ("all", "hands"):
+                run(wilor_python, "preprocess.reconstruct_wilor", "--video", row["video"],
+                    "--session", session, "--cfg", master_path, "--wilor-pretrained-dir", base / spec["wilor_models"])
+            if stage in ("all", "eef"):
+                run(sys.executable, "preprocess.export_eef", "--hands", session / "preprocess/wilor_hands.json",
+                    "--out", row["path"], "--camera-calibration", rig, "--eef-config", source.asset("eef_config"), "--arm-mode", "bimanual" if len(sides)==2 else "single_arm",
+                    "--active-sides", *sides)
         train.append(dict(domain="ego", id=i, video=os.path.relpath(row["video"], output)))
+    if stage in ("hands", "eef"):
+        return
+    info = (base / spec["robot"]["info"]).resolve(strict=True)
+    if stage in ("all", "robot"):
+        metadata = json.loads(info.read_text())
+        fk = target_reader(target, metadata, sides)
+        fps = metadata["fps"]
     for row in groups["robot"]:
         i = row["id"]
         folder = output / "robot" / str(i)
         path = folder / "tcp.json"
-        fk.convert(row["parquet"], i, fps, path)
+        if stage in ("all", "robot"):
+            fk.convert(row["parquet"], i, fps, path)
         row["path"] = str(path)
         if i not in holdout:
             train.append(dict(domain="real", id=i, video=os.path.relpath(row["video"], output), fk=os.path.relpath(path, output)))
+    if stage == "robot":
+        return
+
     def entries(rows):
         return [dict(path=os.path.relpath(row["path"], output), scene=row["scene"]) for row in rows]
 
@@ -166,13 +191,19 @@ def prepare(config, output, preview_only):
           compare_raw=source.spec["id"] == target.spec["id"] and all(source.frame(s)==target.frame(s) for s in sides), alignment=spec.get("alignment", {})))
     manifest = output / "train.json"
     write(manifest, dict(prompt=spec["prompt"], sides=sides, robot_info=os.path.relpath(info, output), robot_type=target.spec["id"], frames={s: target.frame(s) for s in sides}, episodes=train))
+    if stage == "transform":
+        return
     run(sys.executable, "training.package_trajectories", manifest, output / "local" / "task")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["preview", "prepare"])
+    parser.add_argument("command", choices=["preview", "prepare", "hands", "eef", "robot", "transform"])
     parser.add_argument("config", type=Path, nargs="?", default=ROOT / "examples/new_task.yaml")
     parser.add_argument("output", type=Path, nargs="?", help="New run directory")
     args = parser.parse_args()
-    prepare(args.config, (args.output or ROOT / "outputs" / f"task-{args.command}").resolve(), args.command == "preview")
+    if args.output is None and args.command not in ("preview", "prepare"):
+        parser.error("For step-by-step processing, supply the task YAML and the run directory created by preview")
+    name = "task-preview" if args.command == "preview" else "task-prepare"
+    prepare(args.config, (args.output or ROOT / "outputs" / name).resolve(),
+            args.command == "preview", "all" if args.command == "prepare" else args.command)

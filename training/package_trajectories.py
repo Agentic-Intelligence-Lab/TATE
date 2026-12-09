@@ -47,6 +47,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--ego-count", type=int, help="First N ego input episodes in manifest order (default: all)")
+    parser.add_argument("--robot-count", type=int, help="First N real input episodes in manifest order (default: all)")
     args = parser.parse_args()
     spec = json.loads(args.manifest.read_text())
     sides = tuple(spec["sides"])
@@ -57,6 +59,14 @@ def main():
     ids = {d: [r["id"] for r in spec["episodes"] if r["domain"] == d] for d in ("ego", "real")}
     if any(len(set(v)) != len(v) for v in ids.values()):
         raise ValueError("Episode IDs must be unique within each domain")
+    for domain, count in (("ego", args.ego_count), ("real", args.robot_count)):
+        if count is not None:
+            if not 0 <= count <= len(ids[domain]):
+                parser.error(f"{domain} count must be between 0 and {len(ids[domain])}")
+            ids[domain] = ids[domain][:count]
+    spec["episodes"] = [r for r in spec["episodes"] if r["id"] in ids[r["domain"]]]
+    if not spec["episodes"]:
+        parser.error("Select at least one training episode")
     if args.output.exists():
         raise FileExistsError(args.output)
     args.output.parent.mkdir(parents=True, exist_ok=True)

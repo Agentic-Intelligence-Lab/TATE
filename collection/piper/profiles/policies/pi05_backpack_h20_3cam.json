@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "profile_id": "pi05_backpack_h20_3cam",
+  "display_name": "背包官方 Pi0.5 微调 / 三路 H20 RTC",
+  "action_horizon": 20,
+  "control_hz": 30,
+  "inference_hz": 3,
+  "state_dim": 14,
+  "action_dim": 14,
+  "required_camera_roles": [
+    "head",
+    "left_wrist",
+    "right_wrist"
+  ],
+  "normalization": "quantile_q01_q99",
+  "action_type": "absolute",
+  "training_action_type": "delta_joints_absolute_grippers",
+  "discrete_state_input": true
+}

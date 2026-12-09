@@ -28,6 +28,19 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "y outside workspace"):
                 self.target(left, right)
 
+    def test_tcp_height_boundary(self):
+        from deployment.eef_math import tcp_action_to_flange, WorkspaceViolation
+        current = np.asarray([.2, 0, 0, 0, 0, 0, 1, 0], dtype=np.float64)
+        for z in (.18, .20, .2481, .25):
+            target = current.copy()
+            target[2] = z
+            tcp_action_to_flange(target, current, r.GuardLimits())
+        for z in (.2501, -.2501):
+            target = current.copy()
+            target[2] = z
+            with self.assertRaises(WorkspaceViolation):
+                tcp_action_to_flange(target, current, r.GuardLimits())
+
     def test_single_arm_default_unchanged(self):
         self.assertEqual(r.GuardLimits().y_range, (-.20, .40))
 

@@ -9,7 +9,7 @@
 # program's explicit --yes-i-understand-risk flag on the robot host.
 set -euo pipefail
 
-REMOTE_HOST="${TATE_ARX_HOST:-qijun@192.168.2.136}"
+REMOTE_HOST="${TATE_ARX_HOST:-qijun@192.168.2.181}"
 REMOTE_ROOT="${TATE_ARX_ROOT:-/home/qijun/TATE}"
 ROBOT_PYTHON="${TATE_ROBOT_PYTHON:-/home/qijun/ARX5_beta/.venv/bin/python}"
 SDK_ROOT="${TATE_ARX_SDK_ROOT:-/home/qijun/ARX5_beta}"

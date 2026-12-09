@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "profile_id": "pi05_h50_30hz",
+  "display_name": "PI0.5 H50 / 30 Hz control contract",
+  "execution_ready": true,
+  "review_status": "existing_rise_contract_mock_validated",
+  "adapter_id": "pi05",
+  "state_dim": 14,
+  "action_dim": 14,
+  "model_internal_action_dim": 32,
+  "action_horizon": 50,
+  "control_hz": 30,
+  "inference_hz": 3,
+  "required_camera_roles": [
+    "head",
+    "left_wrist",
+    "right_wrist"
+  ],
+  "normalization": "quantile_q01_q99",
+  "observation_repack": {
+    "top_head": "observation.images.head",
+    "hand_left": "observation.images.left_wrist",
+    "hand_right": "observation.images.right_wrist",
+    "state": "observation.state"
+  },
+  "model_contract": {
+    "binding_scheme": "project_asset_allowlist_v1",
+    "allowed_model_families": [
+      "pi05_base"
+    ],
+    "allowed_loader_families": [
+      "openpi_pytorch"
+    ]
+  }
+}

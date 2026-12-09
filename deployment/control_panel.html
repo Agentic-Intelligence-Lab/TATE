@@ -22,15 +22,25 @@
   <div class="title"><div><h1>TATE · ARX EEF</h1><div class="muted">Pi0.5 单臂 / 双臂控制台</div></div><div class="badge">SSH 本地访问 · 8089</div></div>
   <section class="card"><h2>Checkpoint</h2>
     <div class="checkpoint-row"><div><label for="checkpoint-path">ARX 主机上的 checkpoint 目录</label><input id="checkpoint-path" type="text" spellcheck="false" value="/home/qijun/models/TATE/openpi_checkpoints/arx_eef/stack_cube_cotrain_camdrop_pi05_bs16/2857"></div><button id="refresh-path" onclick="refreshSelectedPath()">确认并加载</button></div>
+    <div class="second"><label for="state-input">本体感知输入（与 checkpoint 训练配置一致）</label><select id="state-input"><option value="auto">自动识别训练配置</option><option value="on">开启状态 token（新本体感知 checkpoint）</option><option value="off">关闭状态 token（旧 checkpoint）</option></select></div>
+    <p class="muted tcp-help">自动读取 checkpoint 内的 inference_config.json 或 metadata.pt；均缺失时兼容旧模型，关闭状态 token。新模型若只复制了权重，请选择开启，然后点击“确认并加载”。单双臂均保持 16 维状态，单臂左侧使用固定占位。</p>
     <div id="checkpoint-state" class="state"><span class="dot"></span><span>检查中…</span></div><div id="checkpoint-detail" class="muted"></div>
   </section>
   <section class="card"><h2>运行</h2>
     <div class="grid"><div><label for="arm-mode">任务模式</label><select id="arm-mode"><option value="single">单臂（右臂）</option><option value="bimanual">双臂（左右协同）</option></select></div><div><label>动作下发上限（Hz，1–50）</label><input id="fps" type="number" min="1" max="50" step="1" value="5"></div><div><label>每次推理执行步数（1–50）</label><input id="steps" type="number" min="1" max="50" step="1" value="50"></div><div><label>预测夹爪闭合阈值（0–1）</label><input id="gripper-threshold" type="number" min="0" max="1" step="0.01" value="0.5"></div></div>
+    <div class="grid second"><div><label for="gripper-feedback-threshold">本体反馈闭爪判定阈值（raw）</label><input id="gripper-feedback-threshold" type="number" value="-2.6" step="0.01"></div><div><label for="gripper-feedback-comparison">闭爪判定比较符</label><select id="gripper-feedback-comparison"><option value="gte">raw ≥ 阈值</option><option value="gt">raw &gt; 阈值</option></select></div></div>
+    <p class="muted tcp-help">用于把真实夹爪反馈编码为模型状态 0/1，也用于抓取等待的初始状态判定。按训练配方填写：所述 bowl/hanging 配方选 -1.65 与 &gt;；cube/drawer/cola 使用 -2.6，比较符以具体数据导出配置为准。单臂左侧固定占位不变。与下方动作输出阈值相互独立。</p>
     <p class="muted tcp-help">预测值大于此阈值时闭合夹爪，否则张开。默认 <code>0.5</code>；数值越高，夹爪越不容易闭合。</p>
     <div class="second"><label for="prompt">任务 Prompt（随每次策略推理发送）</label><textarea id="prompt" maxlength="1000" spellcheck="false">pick the cube and stack it on the blue plate</textarea></div>
     <div class="grid"><div><label>当前状态</label><div id="run-state" class="state">空闲</div></div></div>
     <div class="tcp-row"><div><label for="tcp-x">TCP offset X（m）</label><input id="tcp-x" type="number" step="0.0001" value="0.15"></div><div><label for="tcp-y">TCP offset Y（m）</label><input id="tcp-y" type="number" step="0.0001" value="0"></div><div><label for="tcp-z">TCP offset Z（m）</label><input id="tcp-z" type="number" step="0.0001" value="0"></div></div>
     <p class="muted tcp-help">Flange → TCP。新数据/新 checkpoint 使用 <code>[0.15, 0, 0]</code>；旧 checkpoint 使用 <code>[0.105, 0.0018, -0.0063]</code>。该值同时用于真机观测和 action 的 IK 解码。</p>
+    <div class="start-row"><label><input id="head-only" type="checkbox"><span>仅使用 HEAD 视角推理（关闭腕部视角）</span></label></div>
+    <p class="muted tcp-help">默认使用三视角。修改后点击“准备真机测试”生效；运行中请先结束测试，再切换视角。开启时腕部输入不参与推理，预览显示黑色。</p>
+    <div class="start-row"><label><input id="grasp-wait" type="checkbox"><span>启用抓取等待（闭合事件先保持机械臂）</span></label></div>
+    <div class="start-row"><label><input id="grasp-wait-replan" type="checkbox"><span>等待后重新推理（不勾选：继续当前动作序列）</span></label></div>
+    <div class="second"><label for="grasp-wait-seconds">抓取等待时间（秒）</label><input id="grasp-wait-seconds" type="number" value="0.5" min="0.05" max="5" step="0.05"></div>
+    <p class="muted tcp-help">默认关闭等待；启用后默认等待 0.5 秒并继续当前动作序列。仅张开→闭合时触发；双臂任务会同时保持两臂。固定时间等待不代表已确认夹取成功。修改后点击“准备真机测试”生效。</p>
     <div class="start-row"><label><input id="start-pose" type="checkbox" checked><span id="start-pose-label">先移动右臂到 stack-cube 真机演示第 60 帧</span></label></div>
     <p id="arm-mode-help" class="notice">单臂或双臂模式下，未勾选起点时，“准备真机测试”会直接开始推理和执行，无需确认 RUN。勾选起点时，先确认 MOVE 移动到所选起点（单臂第 60 帧，双臂第 120 帧），再确认 RUN。包括首步在内的 IK 无解动作均跳过。双臂会话内复位会先张开夹爪，回零到位后再闭合，请确保可安全释放物体。单臂首步 IK 无解同样跳过，不再通过首步预检阻断启动。</p>
     <div class="controls"><button id="check" onclick="startTask('check')">确认并加载 checkpoint</button><button id="smoke" onclick="startTask('smoke')">假数据推理</button><button id="prepare" class="primary" onclick="startTask('execute')">准备真机测试</button><button id="move" class="confirm" onclick="confirmMove()">确认 MOVE</button><button id="confirm" class="confirm" onclick="confirmRun()">确认 RUN</button></div>
@@ -42,6 +52,7 @@
     <figure class="camera"><figcaption>LEFT · 260322272716</figcaption><img src="/camera/left" alt="左腕相机"></figure>
     <figure class="camera"><figcaption>RIGHT · 409122274457</figcaption><img src="/camera/right" alt="右腕相机"></figure>
   </div><p class="muted">空闲时显示采集服务画面；策略运行时显示推理进程读取的画面。</p></section>
+  <section class="card"><h2>HEAD 评估录像</h2><p id="eval-video-status" class="muted">每次准备测试自动录像，结束测试后保存。</p></section>
   <section class="card"><h2>运行日志</h2><pre id="logs">等待任务…</pre></section>
 </main>
 <script>
@@ -49,41 +60,48 @@
   const headers={'Content-Type':'application/json','X-Control-Token':token};
   const pathInput=document.getElementById('checkpoint-path');
   try{const saved=localStorage.getItem('tate-checkpoint-path');if(saved)pathInput.value=saved}catch(e){}
+  const headOnlyInput=document.getElementById('head-only');
+  try{headOnlyInput.checked=localStorage.getItem('tate-head-only')==='true'}catch(e){}
+  headOnlyInput.addEventListener('change',()=>{try{localStorage.setItem('tate-head-only',String(headOnlyInput.checked))}catch(e){}});
   pathInput.addEventListener('keydown',e=>{if(e.key==='Enter')refreshSelectedPath()});
   let checkpointReady=false,policyReady=false,policyLoaded=false,running=false,mode='idle';
   const modeLabels={idle:'空闲',checking:'检查模型',smoking:'假数据推理',preparing:'准备真机',awaiting_start_pose:'等待 MOVE',moving_start_pose:'移动到起点',awaiting_confirmation:'等待 RUN',testing:'真机运行',paused:'已暂停',stopping:'正在结束',holding:'保持最终位置',resetting:'复位中'};
   function chosenPath(){return pathInput.value.trim()}
+  function chosenStateInput(){return document.getElementById("state-input").value}
   async function api(path,options={}){const r=await fetch(path,options);const j=await r.json();if(!r.ok)throw new Error(j.detail||j.error||'请求失败');return j}
-  function updateButtons(){const held=mode==='holding',loadable=checkpointReady&&policyReady,available=loadable&&policyLoaded;document.getElementById('check').disabled=!loadable;document.getElementById('smoke').disabled=!(available&&!running);document.getElementById('prepare').disabled=!(available||held);document.getElementById('move').disabled=mode!=='awaiting_start_pose';document.getElementById('confirm').disabled=mode!=='awaiting_confirmation';document.getElementById('pause').disabled=!['testing','paused'].includes(mode);document.getElementById('stop').disabled=!['testing','paused','preparing','awaiting_start_pose','awaiting_confirmation','moving_start_pose','resetting'].includes(mode);document.getElementById('reset').disabled=!(policyLoaded&&(!running||held));pathInput.disabled=false;document.getElementById('refresh-path').disabled=false;const dual=document.getElementById('arm-mode').value==='bimanual';document.getElementById('start-pose-label').textContent=dual?'先移动双臂到 stack-cola 真机演示第 120 帧':'先移动右臂到 stack-cube 真机演示第 60 帧';document.getElementById('arm-mode').disabled=running&&!held;document.getElementById('start-pose').disabled=mode!=='idle'&&!held;for(const id of ['fps','steps','gripper-threshold','tcp-x','tcp-y','tcp-z','prompt'])document.getElementById(id).disabled=running&&!held}
+  function updateButtons(){const held=mode==='holding',loadable=checkpointReady&&policyReady,available=loadable&&policyLoaded;document.getElementById('check').disabled=!loadable;document.getElementById('smoke').disabled=!(available&&!running);document.getElementById('prepare').disabled=!(available||held);document.getElementById('move').disabled=mode!=='awaiting_start_pose';document.getElementById('confirm').disabled=mode!=='awaiting_confirmation';document.getElementById('pause').disabled=!['testing','paused'].includes(mode);document.getElementById('stop').disabled=!['testing','paused','preparing','awaiting_start_pose','awaiting_confirmation','moving_start_pose','resetting'].includes(mode);document.getElementById('reset').disabled=!(policyLoaded&&(!running||held));pathInput.disabled=false;document.getElementById('refresh-path').disabled=false;const dual=document.getElementById('arm-mode').value==='bimanual';document.getElementById('start-pose-label').textContent=dual?'先移动双臂到 stack-cola 真机演示第 120 帧':'先移动右臂到 stack-cube 真机演示第 60 帧';document.getElementById('arm-mode').disabled=running&&!held;document.getElementById('start-pose').disabled=mode!=='idle'&&!held;for(const id of ['fps','steps','gripper-threshold','gripper-feedback-threshold','gripper-feedback-comparison','tcp-x','tcp-y','tcp-z','prompt','head-only','grasp-wait','grasp-wait-replan','grasp-wait-seconds'])document.getElementById(id).disabled=running&&!held;for(const id of ["grasp-wait-replan","grasp-wait-seconds"])document.getElementById(id).disabled=(running&&!held)||!document.getElementById("grasp-wait").checked}
   async function refreshCheckpoint(){
-    const path=chosenPath(),box=document.getElementById('checkpoint-state'),detail=document.getElementById('checkpoint-detail');
+    const path=chosenPath(),stateInput=chosenStateInput(),box=document.getElementById('checkpoint-state'),detail=document.getElementById('checkpoint-detail');
     try{
-      const x=await api('/api/checkpoint?checkpoint_path='+encodeURIComponent(path));if(path!==chosenPath())return;
+      const x=await api('/api/checkpoint?checkpoint_path='+encodeURIComponent(path)+'&state_input='+encodeURIComponent(stateInput));if(path!==chosenPath()||stateInput!==chosenStateInput())return;
       checkpointReady=x.ready;policyReady=x.policy_python_present;policyLoaded=x.policy_loaded;box.className='state '+(x.ready&&policyReady&&x.policy_loaded?'ready':x.ready&&policyReady?'':'error');
       box.querySelector('span:last-child').textContent=x.ready&&policyReady?(x.policy_loaded?'权重已加载，可开始测试':x.policy_state==='loading'?'正在加载权重…':'模型齐全，等待确认加载'):'Checkpoint 未就绪';
       const parts=['模型 '+(x.model_present?`${(x.model_bytes/1e9).toFixed(2)} GB · ${x.model_complete?'文件完整':'文件不完整'}`:'未找到 model.safetensors'),'归一化 '+(x.norm_stats_present?'已就绪':'缺失'),'tokenizer '+(x.tokenizer_present?'已就绪':'缺失')];
       if(x.policy_error)parts.push('加载错误 '+x.policy_error);
       if(x.partial_bytes)parts.push(`部分传输文件 ${(x.partial_bytes/1e9).toFixed(2)} GB`);detail.textContent=parts.join(' · ');
-    }catch(e){if(path!==chosenPath())return;checkpointReady=false;box.className='state error';box.querySelector('span:last-child').textContent='路径不可用';detail.textContent=e.message}
+    }catch(e){if(path!==chosenPath()||stateInput!==chosenStateInput())return;checkpointReady=false;box.className='state error';box.querySelector('span:last-child').textContent='路径不可用';detail.textContent=e.message}
     updateButtons();
   }
   async function refreshStatus(){
-    const path=chosenPath();
+    const path=chosenPath(),stateInput=chosenStateInput();
     try{
-      const x=await api('/api/status?checkpoint_path='+encodeURIComponent(path));if(path!==chosenPath())return;
+      const x=await api('/api/status?checkpoint_path='+encodeURIComponent(path)+'&state_input='+encodeURIComponent(stateInput));if(path!==chosenPath()||stateInput!==chosenStateInput())return;
+      const video=x.evaluation_video;if(video){document.getElementById('eval-video-status').textContent=(video.recording?'正在录像：':video.path?'最近录像：':'等待准备测试')+(video.path||'')+(video.error?' · 录像错误：'+video.error:'')}
       running=x.running;mode=x.mode;document.getElementById('run-state').textContent=(modeLabels[mode]||mode)+' · '+x.result;
       const logs=document.getElementById('logs'),bottom=logs.scrollHeight-logs.scrollTop-logs.clientHeight<50;logs.textContent=x.logs.join('\n')||'等待任务…';if(bottom)logs.scrollTop=logs.scrollHeight;updateButtons();
     }catch(e){}
   }
-  async function loadSelectedPolicy(){try{await api('/api/load-policy',{method:'POST',headers,body:JSON.stringify({checkpoint_path:chosenPath()})});refreshCheckpoint();refreshStatus()}catch(e){alert(e.message)}}
+  async function loadSelectedPolicy(){try{await api('/api/load-policy',{method:'POST',headers,body:JSON.stringify({checkpoint_path:chosenPath(),state_input:chosenStateInput()})});refreshCheckpoint();refreshStatus()}catch(e){alert(e.message)}}
   function refreshSelectedPath(){try{localStorage.setItem('tate-checkpoint-path',chosenPath())}catch(e){}checkpointReady=false;policyLoaded=false;updateButtons();loadSelectedPolicy()}
   async function startTask(kind){
-    try{const fps=Number(document.getElementById('fps').value),steps=Number(document.getElementById('steps').value),gripper_threshold=Number(document.getElementById('gripper-threshold').value),tcp_offset_m=['tcp-x','tcp-y','tcp-z'].map(id=>Number(document.getElementById(id).value)),arm_mode=document.getElementById('arm-mode').value,prompt=document.getElementById('prompt').value.trim();if(!Number.isFinite(fps)||fps<1||fps>50||!Number.isInteger(steps)||steps<1||steps>50)throw new Error('频率需为 1–50 Hz，执行步数需为 1–50');if(!prompt||prompt.length>1000)throw new Error('Prompt 需为 1–1000 个字符');if(!Number.isFinite(gripper_threshold)||gripper_threshold<0||gripper_threshold>1)throw new Error('夹爪闭合阈值需为 0–1');if(tcp_offset_m.some(x=>!Number.isFinite(x))||Math.hypot(...tcp_offset_m)>.30)throw new Error('TCP offset 必须是有限的三个数，且模长不超过 0.30 m');await api('/api/start',{method:'POST',headers,body:JSON.stringify({mode:kind,arm_mode,prompt,checkpoint_path:chosenPath(),fps,n_action_steps:steps,gripper_threshold,start_pose:document.getElementById('start-pose').checked,tcp_offset_m})});if(kind==='check'||kind==='smoke'){refreshCheckpoint();refreshStatus();return}running=true;updateButtons();refreshStatus()}catch(e){alert(e.message)}
+    try{const fps=Number(document.getElementById('fps').value),steps=Number(document.getElementById('steps').value),gripper_threshold=Number(document.getElementById('gripper-threshold').value),tcp_offset_m=['tcp-x','tcp-y','tcp-z'].map(id=>Number(document.getElementById(id).value)),arm_mode=document.getElementById('arm-mode').value,prompt=document.getElementById('prompt').value.trim();if(!Number.isFinite(fps)||fps<1||fps>50||!Number.isInteger(steps)||steps<1||steps>50)throw new Error('频率需为 1–50 Hz，执行步数需为 1–50');if(!prompt||prompt.length>1000)throw new Error('Prompt 需为 1–1000 个字符');if(!Number.isFinite(gripper_threshold)||gripper_threshold<0||gripper_threshold>1)throw new Error('夹爪闭合阈值需为 0–1');if(tcp_offset_m.some(x=>!Number.isFinite(x))||Math.hypot(...tcp_offset_m)>.30)throw new Error('TCP offset 必须是有限的三个数，且模长不超过 0.30 m');const feedbackThreshold=Number(document.getElementById('gripper-feedback-threshold').value);if(document.getElementById('gripper-feedback-threshold').value.trim()===''||!Number.isFinite(feedbackThreshold))throw new Error('本体反馈闭爪阈值必须为有限数值');const waitSeconds=Number(document.getElementById('grasp-wait-seconds').value);if(!Number.isFinite(waitSeconds)||waitSeconds<0.05||waitSeconds>5)throw new Error('抓取等待时间需为 0.05–5 秒');await api('/api/start',{method:'POST',headers,body:JSON.stringify({mode:kind,arm_mode,prompt,checkpoint_path:chosenPath(),state_input:chosenStateInput(),fps,n_action_steps:steps,gripper_threshold,gripper_feedback_threshold:feedbackThreshold,gripper_feedback_comparison:document.getElementById('gripper-feedback-comparison').value,start_pose:document.getElementById('start-pose').checked,head_only:document.getElementById('head-only').checked,grasp_wait:document.getElementById('grasp-wait').checked,grasp_wait_replan:document.getElementById('grasp-wait-replan').checked,grasp_wait_seconds:Number(document.getElementById('grasp-wait-seconds').value),tcp_offset_m})});if(kind==='check'||kind==='smoke'){refreshCheckpoint();refreshStatus();return}running=true;updateButtons();refreshStatus()}catch(e){alert(e.message)}
   }
   async function confirmMove(){try{await api('/api/confirm-start-pose',{method:'POST',headers});refreshStatus()}catch(e){alert(e.message)}}
   async function confirmRun(){try{await api('/api/confirm',{method:'POST',headers});refreshStatus()}catch(e){alert(e.message)}}
   async function postAction(action){try{await api('/api/'+action,{method:'POST',headers});refreshStatus()}catch(e){alert(e.message)}}
   async function pollCheckpoint(){await refreshCheckpoint();setTimeout(pollCheckpoint,3000)}
   async function pollStatus(){await refreshStatus();setTimeout(pollStatus,700)}
+  document.getElementById('grasp-wait').addEventListener('change',updateButtons);
+  document.getElementById('state-input').addEventListener('change',()=>{policyLoaded=false;updateButtons();refreshCheckpoint()});
   document.getElementById('arm-mode').addEventListener('change',updateButtons);pollCheckpoint();pollStatus();
 </script></body></html>

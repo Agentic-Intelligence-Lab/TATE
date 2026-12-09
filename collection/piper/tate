@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export CHENJIAHUI_ROOT="${SCRIPT_DIR}"
+export PYTHONPATH="${SCRIPT_DIR}/src"
+export PYTHONNOUSERSITE=1
+export PYTHONDONTWRITEBYTECODE=1
+unset PYTHONHOME LD_PRELOAD
+
+PYTHON_BIN="${CHENJIAHUI_PYTHON:-python3}"
+# Normal GUI use may open the collector; explicit 0 retains development mode.
+if [[ "${1:-}" == "gui" ]]; then
+    export TATE_ALLOW_HARDWARE="${TATE_ALLOW_HARDWARE:-1}"
+fi
+if [[ -z "${CHENJIAHUI_PYTHON:-}" && "${1:-}" == "gui" ]]; then
+    if /usr/bin/python3 -c 'import PyQt5' >/dev/null 2>&1; then
+        PYTHON_BIN="/usr/bin/python3"
+    else
+        GUI_PYTHON="/home/ps/miniconda3/envs/lerobot/bin/python"
+        if [[ -x "${GUI_PYTHON}" ]]; then
+            PYTHON_BIN="${GUI_PYTHON}"
+        fi
+    fi
+fi
+
+case "${1:-}" in
+    gui|configure|export|root|list|validate|show|collection-preview) ;;
+    *) echo "Usage: ./tate {gui|configure|export|root|list|validate|show|collection-preview}" >&2; exit 2 ;;
+esac
+exec "${PYTHON_BIN}" -m chenjiahui_platform.tate_tasks "$@"

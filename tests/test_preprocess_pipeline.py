@@ -9,6 +9,7 @@ from preprocess.Hand2Gripper import FingerCenter, HumanEgo, Qwen, make_hand2grip
 from preprocess.PipelineIO import (
     enforce_cache_kinematic_limits,
     export_eef_from_cache,
+    _load_tcp_local_transforms,
     load_arm_camera_transforms,
     load_yaml,
     select_intrinsics,
@@ -40,6 +41,26 @@ def synthetic_humanego_keypoints(tip_ratio: float = 0.4) -> np.ndarray:
 class PreprocessPipelineTest(unittest.TestCase):
     def setUp(self):
         self.calibration = load_yaml(CALIBRATION_PATH)
+
+    def test_qwen_left_tcp_uses_matching_hand_frame_basis(self):
+        base, _ = _load_tcp_local_transforms(self.calibration)
+        qwen, meta = _load_tcp_local_transforms(self.calibration, "qwen")
+        humanego, _ = _load_tcp_local_transforms(self.calibration, "humanego")
+        np.testing.assert_array_equal(qwen["right"], base["right"])
+        np.testing.assert_array_equal(humanego["left"], base["left"])
+        # Identical virtual geometry: remove Qwen's left jaw/up sign change,
+        # while retaining the calibrated LEFT TCP convention (not the right).
+        points = synthetic_humanego_keypoints()
+        points[2] = [0.04, 0.14, 0.6]
+        hand = {"keypoints_3d_cam": points.tolist()}
+        right = Qwen().from_hand_record(hand, is_right=True)
+        left = Qwen().from_hand_record(hand, is_right=False)
+        np.testing.assert_allclose(
+            (left.T_hand_in_cam @ qwen["left"])[:3,:3],
+            (right.T_hand_in_cam @ base["left"])[:3,:3], atol=1e-12,
+        )
+        self.assertIn("left", meta["convention_adjustments"])
+        self.assertNotIn("right", meta["convention_adjustments"])
 
     def test_exact_intrinsic_profiles(self):
         K_640, d_640, profile_640 = select_intrinsics(self.calibration, 640, 480)
@@ -152,7 +173,7 @@ class PreprocessPipelineTest(unittest.TestCase):
             "schema": "tate.wilor_hands", "schema_version": 1, "fps": 30.0,
             "width": 640, "height": 480, "K": np.eye(3).tolist(), "d": [0] * 5,
             "keypoint_order": "aria_humanego_21",
-            "frames": [{"idx": 0, "ts": 0, "hand_r": hand, "hand_l": None}],
+            "frames": [{"idx": 0, "ts": 0, "hand_r": hand, "hand_l": hand}],
         }
         with tempfile.TemporaryDirectory() as tmp:
             cache_path, output_path = Path(tmp) / "hands.json", Path(tmp) / "eef.json"
@@ -163,6 +184,14 @@ class PreprocessPipelineTest(unittest.TestCase):
             )
         self.assertEqual(result["hand2gripper"]["mode"], "qwen")
         self.assertEqual(result["frames"][0]["hand_r"]["hand2gripper_mode"], "qwen")
+        np.testing.assert_allclose(
+            np.asarray(result["frames"][0]["hand_l"]["tcp_pose_cam"])[:3,:3],
+            np.asarray(result["frames"][0]["hand_r"]["tcp_pose_cam"])[:3,:3]
+            @ np.asarray(self.calibration["extra_transforms"]["T_tcp_in_hand"]["right"])[:3,:3].T
+            @ np.asarray(self.calibration["extra_transforms"]["T_tcp_in_hand"]["left"])[:3,:3],
+            atol=1e-12,
+        )
+        self.assertIn("left", result["tcp_local_transform"]["convention_adjustments"])
 
     def test_single_arm_export_masks_inactive_hand(self):
         keypoints = synthetic_humanego_keypoints()

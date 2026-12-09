@@ -8,6 +8,7 @@ import base64
 import dataclasses
 import io
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -33,7 +34,10 @@ from deployment.constants import (  # noqa: E402
 )
 
 
-def load_policy(device: str, sample_steps: int):
+from deployment.checkpoint_config import resolve_state_input
+
+
+def load_policy(device: str, sample_steps: int, state_input: str = "auto"):
     import torch
     from openpi.policies import policy_config
     from openpi.shared import normalize
@@ -52,11 +56,16 @@ def load_policy(device: str, sample_steps: int):
         num_workers=0,
         wandb_enabled=False,
     )
+    state_config = resolve_state_input(CHECKPOINT_DIR, state_input)
+    model_options = {"discrete_state_input": state_config["discrete_state_input"], "pytorch_compile_mode": None}
+    if state_config["max_token_len"] is not None:
+        model_options["max_token_len"] = state_config["max_token_len"]
+    print("STATE_INPUT_CONFIG " + json.dumps(state_config), flush=True)
     # The training default compiles sample_actions with max-autotune. That can
     # spend several minutes compiling before the first ARX inference request.
     config = dataclasses.replace(
         config,
-        model=dataclasses.replace(config.model, pytorch_compile_mode=None),
+        model=dataclasses.replace(config.model, **model_options),
     )
     return policy_config.create_trained_policy(
         config,
@@ -172,12 +181,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("load-only", "smoke", "serve"), default="serve")
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--state-input", choices=("auto", "on", "off"), default=os.environ.get("TATE_STATE_INPUT", "auto"))
     parser.add_argument("--sample-steps", type=int, default=10)
     parser.add_argument("--port", type=int, default=8019)
     args = parser.parse_args()
     if not 1 <= args.sample_steps <= 20:
         parser.error("--sample-steps must be in [1, 20]")
-    policy = load_policy(args.device, args.sample_steps)
+    policy = load_policy(args.device, args.sample_steps, args.state_input)
     print(f"LOAD_ONLY_OK checkpoint={CHECKPOINT_DIR} device={args.device}", flush=True)
     if args.mode == "smoke":
         smoke_inference(policy)

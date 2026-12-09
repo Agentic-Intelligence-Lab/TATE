@@ -18,17 +18,29 @@ GRIPPER_CLOSED_RAW = 0.1
 GRIPPER_BINARY_THRESHOLD_RAW = -2.6
 
 
+class WorkspaceViolation(ValueError):
+    """A finite policy TCP target lies outside the configured workspace."""
+
+
 @dataclass(frozen=True)
 class GuardLimits:
     ik_position_tolerance_m: float = 0.01
     ik_rotation_tolerance_deg: float = 5.0
     x_range: tuple[float, float] = (-0.02, 0.45)
     y_range: tuple[float, float] = (-0.20, 0.40)
-    z_range: tuple[float, float] = (-0.25, 0.18)
+    z_range: tuple[float, float] = (-0.25, 0.25)
 
 
 def rotation_error_deg(a: Rotation, b: Rotation) -> float:
     return float(np.rad2deg((a.inv() * b).magnitude()))
+
+
+def gripper_feedback_state(raw: float, threshold: float = GRIPPER_BINARY_THRESHOLD_RAW, comparison: str = "gte") -> float:
+    if not np.isfinite(raw) or not np.isfinite(threshold) or comparison not in ("gt", "gte"):
+        raise ValueError("invalid gripper feedback threshold or comparison")
+    # Exporters compare float32 joint arrays; cast both sides to match boundaries.
+    value, boundary = np.float32(raw), np.float32(threshold)
+    return float(value > boundary if comparison == "gt" else value >= boundary)
 
 
 def flange_to_tcp_state(
@@ -36,6 +48,8 @@ def flange_to_tcp_state(
     gripper_raw: float,
     *,
     tcp_offset_m: np.ndarray | tuple[float, float, float] = TCP_OFFSET_M,
+    gripper_feedback_threshold: float = GRIPPER_BINARY_THRESHOLD_RAW,
+    gripper_feedback_comparison: str = "gte",
 ) -> np.ndarray:
     flange = np.asarray(flange_xyzrpy, dtype=np.float64)
     if flange.shape != (6,) or not np.isfinite(flange).all() or not np.isfinite(gripper_raw):
@@ -45,9 +59,8 @@ def flange_to_tcp_state(
     if offset.shape != (3,) or not np.isfinite(offset).all():
         raise ValueError("TCP offset must be three finite values")
     tcp_xyz = flange[:3] + orientation.apply(offset)
-    # Match the binary labels used by the cotrain exporter.  Feedback need not
-    # reach either endpoint while an object is held.
-    gripper = float(gripper_raw >= GRIPPER_BINARY_THRESHOLD_RAW)
+    # Select the threshold AND boundary rule used by this checkpoint's exporter.
+    gripper = gripper_feedback_state(gripper_raw, gripper_feedback_threshold, gripper_feedback_comparison)
     return np.asarray([*tcp_xyz, *orientation.as_quat(), gripper], dtype=np.float32)
 
 
@@ -74,12 +87,12 @@ def tcp_action_to_flange(
         raise ValueError("gripper threshold must be in [0, 1]")
     for value, (lower, upper), name in zip(target[:3], (limits.x_range, limits.y_range, limits.z_range), "xyz"):
         if not lower <= value <= upper:
-            raise ValueError(f"target TCP {name} outside workspace: {value:.4f}")
+            raise WorkspaceViolation(f"target TCP {name} outside workspace: {value:.4f}")
     quat = target[3:7]
     norm = float(np.linalg.norm(quat))
     # A regressed quaternion is only approximately unit length. Normalize it
     # before converting to a rotation, while rejecting badly formed outputs.
-    if not 0.9 <= norm <= 1.1:
+    if not 0.8 <= norm <= 1.2:
         raise ValueError(f"target quaternion norm invalid: {norm:.4f}")
     target_rotation = Rotation.from_quat(quat / norm)
     current_quat_norm = float(np.linalg.norm(current[3:7]))

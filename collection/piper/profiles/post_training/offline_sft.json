@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "method_id": "offline_sft",
+  "display_name": "离线监督微调",
+  "description": "基于不可变数据集 release，从选定 checkpoint 继续离线监督训练。",
+  "adapter_id": "offline_sft_v1",
+  "adapter_implemented": false,
+  "requires_checkpoint": true,
+  "requires_dataset_release": true,
+  "requires_rollout_review": false,
+  "hardware_access": "none",
+  "execution_environment": "l20y",
+  "launch_enabled": false
+}

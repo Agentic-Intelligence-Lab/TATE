@@ -1,0 +1,27 @@
+{
+  "source_host": "qijun@192.168.2.181",
+  "source_files": ["/home/qijun/TATE/deployment/eef_math.py", "/home/qijun/TATE/deployment/robot_runner.py"],
+  "arx_reference": {
+    "max_step_m": null,
+    "max_step_deg": null,
+    "wait_for_target_arrival": false,
+    "fps_range": [1, 50],
+    "action_steps_range": [1, 50],
+    "ik_fk_position_residual_m": 0.01,
+    "ik_fk_rotation_residual_deg": 5.0,
+    "policy_latency_s": 5,
+    "session_s": 300,
+    "camera_age_s": 0.25,
+    "camera_skew_s": 0.1,
+    "right_tcp_workspace_m": {"x": [-0.02, 0.45], "y": [-0.2, 0.4], "z": [-0.25, 0.18]},
+    "joint_lower_deg": [-150, 0, 0, -90, -90, -120],
+    "joint_upper_deg": [180, 210, 180, 90, 90, 120]
+  },
+  "piper_mapping": {
+    "execution": "stream absolute Cartesian targets, use feedback for monitoring rather than per-target arrival gating",
+    "ik": "Piper controller native Cartesian IK and firmware joint limits; no ARX joint limits copied",
+    "workspace": "Piper controller end-frame envelope retained; ARX TCP workspace coordinates are not interchangeable",
+    "speed": "Piper 10 percent retained: ARX low-level joint command API has no equivalent speed percentage",
+    "retained_safety": ["Piper hardware faults", "stale feedback", "master command conflict", "browser heartbeat", "shared lock", "5-reinference cap", "low-speed explicit joint zero"]
+  }
+}

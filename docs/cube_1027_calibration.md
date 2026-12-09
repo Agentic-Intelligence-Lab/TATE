@@ -1,0 +1,15 @@
+# Cube 1027 calibration and cotrain datasets
+
+Source: `/mnt/data/xule/Data_TATE_1027`; server SSH port 1018.
+
+Pipeline: `training/build_cube_1027.py`. Uses the existing cotrain `DatasetWriter`, FK, video association, masks and next-frame actions. Uses all 20 episodes of `cube_arx_basis_1`, 50 ego episodes in `cube_ego_overlap_1`, and even episodes 0..98 of `cube_arxego_expanded_1`. Expanded adjacent odd episodes are paired evaluation references. Overlap is evaluated against independently identified same-placement reference groups, without assuming trajectory pairing.
+
+Fit inputs: basis20 and respective unpaired ego50 only. SceneBridge defaults and shared coordinate-median translation match the previous experiment. Contact mapping uses camera calibration and basis contact positions; fixed-height versus effective-height-fit is selected using basis leave-one-out errors only. No cube dimensions or independent table plane are supplied. Contact corrections are propagated by a natural cubic spline through task event offsets on top of shared-phase positions.
+
+For corrected training variants, orientation uses 81-node right-multiplicative correction with physical-time RotationSpline for both the source trajectory and bias. Source grasp modes are clustered without paired GT; a separated source mode closest to the basis mean estimates the common bias, preserving the other mode. Source-only separation threshold 20 degrees and minimum cluster size 5 are fixed before evaluation. If no separated modes exist, all ego fit the bias. Models are refitted on 1027 rather than reusing the 1021 biases.
+
+`raw`, `shared_phase`, `bridge`, `contact`, and `full_bridge` are evaluated at the same 81 task-phase nodes. `shared_phase`, `bridge`, `contact` share the orientation correction, isolating position-method differences. `full_bridge` additionally evaluates Bridge's original orientation transport. Predictions and model hashes are written before reference robot trajectories are loaded by the evaluation stage. Evaluation is development evidence, not a new held-out method-selection benchmark.
+
+Requested datasets: `cube_1_basis_r20`, `cube_1_overlap_r70`, `cube_1_overlap_e50r20_none`, `cube_1_overlap_e50r20_bridge`, `cube_1_overlap_e50r20_contact`, `cube_1_expanded_r70`, `cube_1_expanded_e50r20_none`, `cube_1_expanded_e50r20_bridge`, `cube_1_expanded_e50r20_contact`.
+
+The robot-only datasets include uncorrected measured robot FK. `none` preserves raw WiLoR EEF, including orientation. Corrected ego variants apply both position and all81 orientation correction. Outputs are staged before rename and refuse overwriting existing datasets. Each completed dataset receives `cube_1027_manifest.json` with source hashes and structural verification. Outputs and reports are under `/mnt/data/xule/TATE/outputs/lerobot/local` and `/mnt/data/xule/TATE/outputs/cube_1027` respectively. This document describes the protocol; completion and metrics are established by the generated reports, not by this document.

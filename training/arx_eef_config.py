@@ -155,9 +155,12 @@ def build_config(
     resume: bool = False,
     mask_wrist_images: bool | None = None,
     state_dropout_probability: float = 0.0,
+    discrete_state_input: bool = False,
 ) -> openpi_config.TrainConfig:
     if not 0.0 <= state_dropout_probability <= 1.0:
         raise ValueError("state_dropout_probability must be in [0, 1]")
+    if discrete_state_input and model != "pi05":
+        raise ValueError("discrete_state_input is only available for pi05; pi0 uses continuous state")
     if model == "pi0":
         model_config = pi0_config.Pi0Config(
             action_dim=MODEL_ACTION_DIM,
@@ -171,7 +174,7 @@ def build_config(
             pi05=True,
             action_dim=MODEL_ACTION_DIM,
             action_horizon=50,
-            discrete_state_input=False,
+            discrete_state_input=discrete_state_input,
             paligemma_variant="gemma_2b_lora" if low_mem else "gemma_2b",
             action_expert_variant="gemma_300m_lora" if low_mem else "gemma_300m",
         )

@@ -41,7 +41,15 @@ def norm_stats_path(checkpoint_dir: Path) -> Path:
     flat = checkpoint_dir / "norm_stats.json"
     if flat.is_file():
         return flat
-    return checkpoint_dir / "assets" / ASSET_ID / "norm_stats.json"
+    legacy = checkpoint_dir / "assets" / ASSET_ID / "norm_stats.json"
+    if legacy.is_file():
+        return legacy
+    candidates = sorted((checkpoint_dir / "assets").rglob("norm_stats.json"))
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        raise ValueError(f"Multiple normalization assets in {checkpoint_dir}; provide norm_stats.json at checkpoint root")
+    return legacy
 
 
 def safetensors_complete(model: Path) -> bool:

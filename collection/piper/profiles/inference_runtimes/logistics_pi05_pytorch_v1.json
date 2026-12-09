@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "runtime_id": "logistics_pi05_pytorch_v1",
+  "display_name": "Logistics PI0.5 PyTorch model server",
+  "adapter_id": "logistics_pi05_runtime_v1",
+  "implementation_sha256": "f7998dd776ae9756a92cc80ffeb7167f9579f92aea5b78d2e1625e9378f48b82",
+  "loader_family": "openpi_pytorch",
+  "model_server_implemented": true,
+  "active_control_implemented": true,
+  "full_hash_before_load": true,
+  "supported_projects": [
+    "logistics"
+  ],
+  "supported_model_families": [
+    "pi05_base"
+  ],
+  "contract": {
+    "base_config": "piper_backpack_towel_v1_sft",
+    "model_internal_action_dim": 32,
+    "physical_state_dim": 14,
+    "physical_action_dim": 14,
+    "action_horizon": 50,
+    "continuous_state_input": true,
+    "action_type": "absolute",
+    "control_type": "joint",
+    "normalization": "quantile_q01_q99",
+    "camera_roles": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "repack": {
+      "top_head": "observation.images.head",
+      "hand_left": "observation.images.left_wrist",
+      "hand_right": "observation.images.right_wrist",
+      "state": "observation.state"
+    },
+    "control_hz": 30,
+    "inference_hz": 3
+  },
+  "dependency": {
+    "preset_id": "piper_rise_pi05_bundle_v1",
+    "bundle_manifest_sha256": "42c7bf78e8c7871bfe63c858084a55025f8afd704e7c62a92f17fa6b3ebbc07d",
+    "tokenizer_sha256": "8986bb4f423f07f8c7f70d0dbe3526fb2316056c17bae71b1ea975e77a168fc6",
+    "required_source_sha256": {
+      "src/openpi_value/training/config.py": "d621bcff0b1b19b45b73c3c65f20fc85deb36a6ab7894c6dae3d00b48120c0f8",
+      "src/openpi_value/policies/policy_config.py": "16924a0b368bdb86d4df971b433d793bc278067f58ad0cebce83abd20c7d0cba",
+      "src/openpi_value/serving/websocket_policy_server.py": "477f24487847f94cdf2e27effa582765a9a7cfa9a5389f39768ad33b3a8fc283"
+    },
+    "active_client": {
+      "rise_client_sha256": "a53f321dc49127aa105a8daa4bd026e4612d39dc77944654e20a8120f15d4776",
+      "rollout_capture_sha256": "bb8c0da9a7a572c7770cbbe0b006713dc9b772dd97f965d8cf4156459b701cf1",
+      "stream_action_buffer_sha256": "6b06ea5bf46dcc8665ea0b2a7886b25e89100f8ec7930a9ca080bd5816e0bf93",
+      "async_inference_sha256": "a41bef3b61d34f2f63d76b392a0eee3f5b85075948a4adf7e6534de844b62fe9",
+      "camera_coordinator_sha256": "244ba7a0c52cc87eba2775195be20ee59cd8a77a75aa86e1a9db870717c6ed4d",
+      "restore_wrapper_sha256": "a52f6f642fc89c9f41d471adb7903f6e81442889bca0e6fab8fc3078787d766e",
+      "restore_implementation_sha256": "8ee0ca91649b82cf8ea85e56aa48fde844f23eedb1592ec84bc9e3d61cb42af5"
+    },
+    "python_environment": {
+      "implementation": "CPython",
+      "version": "3.11.15",
+      "distribution_map_sha256": "9e3098f5476a02535d13ccdce80686e0480b0acca9af70877f5df520c609ba8f",
+      "distribution_count": 211,
+      "transformers_destination_sha256": {
+        "transformers/models/gemma/configuration_gemma.py": "26fd0d0f52730ab32b6f337eb73ae9a26cb71ae0915bc49eced1d0e2ed8d0ec6",
+        "transformers/models/gemma/modeling_gemma.py": "17eeb54e277939e58cd6f8a92719a275e36baf0c9f463b2754227d42f87aedde",
+        "transformers/models/paligemma/modeling_paligemma.py": "c945d330b829264f927f3ee5339f977238631772de07a28e855e265bb85fd53c",
+        "transformers/models/siglip/check.py": "466e8eb7887ac5ccc98118a3169298d6ab65a284d834bae74751e3854dbc4245",
+        "transformers/models/siglip/modeling_siglip.py": "ef2e99500f263fdd78db9d4d9a255e29d844eb92f53c25ad640f8056700ef84b"
+      }
+    }
+  },
+  "strategies": {
+    "legacy": {
+      "adapter_id": "logistics_pi05_legacy_v1",
+      "implementation_sha256": "e432119c05db8d1f19affe4d6a559d34ba0b04aa8d63b28bf2f4aae79ebea764",
+      "scheduling": "rise_temporal_linear_crossfade",
+      "latency_k": 8,
+      "min_smooth_steps": 8,
+      "buffer_max_chunks": 10
+    },
+    "rtc": {
+      "enabled": false,
+      "mode": "inference_guidance",
+      "adapter_id": null,
+      "implementation_sha256": null
+    },
+    "rtc_prefix": {
+      "enabled": true,
+      "mode": "clean_prefix",
+      "adapter_id": "logistics_pi05_rtc_prefix_v1",
+      "implementation_sha256": "b4db3d1646a7c2da9115bbfe4474d3a807ee3c0865387679a665350931bcdf05",
+      "max_prefix": 8,
+      "horizon": 20,
+      "scheduling": "committed_prefix_then_unblended_suffix",
+      "on_prefix_exhausted": "hold_until_response"
+    }
+  }
+}

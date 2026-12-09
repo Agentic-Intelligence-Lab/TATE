@@ -1,295 +1,108 @@
 # TATE
+**Teleoperation-Anchored Transformation of Egocentric Data for Robot Learning**
 
-TATE is the ARX + ego RGB data processing and evaluation pipeline. It covers:
+TATE uses unpaired teleoperated demonstrations from a target robot to transform gripper trajectories reconstructed from egocentric human videos into action supervision for that robot. The source video supplies the policy images.
 
-```text
-camera and robot calibration
-  ├─ real LeRobot joint data -> FK TCP references
-  └─ ego LeRobot RGB -> WiLoR -> robot-frame EEF -> correction -> IK
-                                                        ├─ LeRobot training datasets
-                                                        ├─ held-out evaluation
-                                                        ├─ MuJoCo replay
-                                                        └─ real-robot replay
-```
+## Reproduce the paper table
 
-This README presents one end-to-end workflow. Algorithm details, configuration
-fields, and artifact contracts live in the corresponding subdirectory docs.
+From a checkout, run `python3 scripts/paper_table.py`. This standard-library command aggregates the released per-fit measurements in [docs/paper-results](docs/paper-results). For each of three fits it averages over cube, bowl, cola and drawer, then reports the mean and sample standard deviation across fits.
 
-## Documentation
-
-| Topic | Documentation |
-| --- | --- |
-| Camera intrinsics and extrinsics | [calibration/README.md](calibration/README.md) |
-| Real LeRobot data to FK/TCP references | [real_data/README.md](real_data/README.md) |
-| Single-episode and batch ego preprocessing | [preprocess/README.md](preprocess/README.md) |
-| Batch configuration, caching, manifests, and fields | [preprocess/BATCH_PREPROCESS.md](preprocess/BATCH_PREPROCESS.md) |
-| Correction, alignment, and evaluation | [evaluation/README.md](evaluation/README.md) |
-| Preprocessing-to-evaluation machine interface | [ALIGNMENT_EVAL_INTERFACE.md](ALIGNMENT_EVAL_INTERFACE.md) |
-| ARX MuJoCo model | [assets/mujoco_arx_scene/README.md](assets/mujoco_arx_scene/README.md) |
-
-## 0. Environment and paths
-
-Use the TATE environment for data processing, evaluation, and MuJoCo:
+To recompute measurements from the **original experiment caches**, run the following from the repository root on Linux. The first command writes the fitted transformations consumed by the second. Both read the archived task directories under `outputs/`, including native trajectories, scene descriptors, phase arrays and cohort provenance. These experiment inputs are separate from the released CSVs.
 
 ```bash
-cd /home/xule/le_ws/TATE
-PY=/home/xule/miniconda3/envs/lifego/bin/python
+python scripts/evaluate_pose_mmd_resampled.py --repo "$PWD"
+python scripts/evaluate_arx_dtw_resampled.py --repo "$PWD"
 ```
 
-Raw datasets are stored under `/home/xule/le_ws/Data_TATE`, and generated
-artifacts belong under `outputs/`. Hardware execution uses the ARX SDK Python
-environment; the current example path is
-`/home/qijun/ARX5_beta/.venv/bin/python`.
+## Process a new dataset
 
-The commands below use the bimanual `stack_cola` task. For the right-arm task,
-replace the configurations with their `stack_cube_*` counterparts and select
-the `right` side where required.
+The portable workflow below targets ARX X5. PiPER-X paper experiments have their own TCP geometry and scene-feature preparation, implemented in the PiPER scripts and the original-cache evaluators above.
 
-## 1. Verify camera and robot calibration
+### Environment
 
-Ego EEF export depends on:
-
-```text
-cfg/preprocess/base/RealSenseD405.yaml
-```
-
-It must contain intrinsics for the current video resolution, the D405
-extrinsics relative to both robot arms, and the side-specific `T_tcp_in_hand`
-transforms. Recalibrate after changing the rig, camera resolution, or tool. See
-[calibration/README.md](calibration/README.md) for capture, validation, and YAML
-update commands.
-
-## 2. Convert real data into evaluation references
-
-Run ARX forward kinematics on the real LeRobot joint dataset and express the
-result in the per-arm zero-flange frames:
+Use Linux, Python 3.11 and FFmpeg. From the repository root:
 
 ```bash
-$PY -m real_data.arx_lerobot_adapter \
-  --input /home/xule/le_ws/Data_TATE/stack_cola_arx \
-  --out outputs/arx_real_flange/stack_cola_arx
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+# GPU video reconstruction
+python -m pip install torch torchvision projectaria-tools==1.7.1
+python -m pip install 'git+https://github.com/warmshao/WiLoR-mini.git'
+python -m preprocess.reconstruct_wilor --help
 ```
 
-This creates per-episode TCP/flange JSON files and the reference manifest:
+WiLoR reconstruction also requires the WiLoR-mini pretrained assets and MANO model. Supply their directory with `--wilor-pretrained-dir`. For camera intrinsics, hand-to-TCP offsets and camera-to-arm extrinsics, prepare the rig YAML following the [calibration guide](calibration/README.md). Point `CameraCalibration_path` in a copy of `cfg/preprocess/base/Preprocess.yaml` at that file. Run all commands from the repository root.
 
-```text
-outputs/arx_real_flange/stack_cola_arx/manifest.json
-```
+### Video and robot inputs
 
-See [real_data/README.md](real_data/README.md) for gripper calibration, FK frame
-definitions, and conversion options.
-
-## 3. Prepare the real split and correction artifacts
-
-Correction fitting and final evaluation must use disjoint real episodes. Check
-the task split before fitting:
-
-```text
-cfg/evaluation/splits/stack_cola_real_v1.json
-```
-
-Fit position anchors using only the calibration cohort:
+Record one constant-frame-rate head-camera RGB MP4 per episode. For the packaging example use the same FPS, image dimensions and video format for human and robot head cameras. Robot LeRobot parquet episodes must contain measured 14-D joint states (left 6 joints and gripper, then right 6 joints and gripper), episode/frame indices and timestamps. Verify the TCP frame, joint ordering and gripper threshold for your arm using the [real-data adapter guide](real_data/README.md). For shared video files with multiple episodes use the [batch episode discovery](preprocess/BATCH_PREPROCESS.md) to extract episode intervals first.
 
 ```bash
-$PY -m correction.fit \
-  --real-manifest outputs/arx_real_flange/stack_cola_arx/manifest.json \
-  --real-split cfg/evaluation/splits/stack_cola_real_v1.json \
-  --eval-config cfg/evaluation/stack_cola_arx.yaml \
-  --out outputs/corrections/stack_cola/xyz_mean_target_min_bending_all_anchors.json
+python -m preprocess.reconstruct_wilor --video "$VIDEO" --session "$SESSION" \
+  --cfg "$PREPROCESS_YAML" --wilor-pretrained-dir "$WILOR_MODELS"
+python -m preprocess.export_eef --hands "$SESSION/preprocess/wilor_hands.json" \
+  --camera-calibration "$RIG_YAML" --hand2gripper-mode finger_center \
+  --grasp-mode finger_center --arm-mode single_arm --active-sides right \
+  --out "$SESSION/eef.json"
+python -m real_data.arx_lerobot_adapter --input "$ROBOT_DATASET" --out "$FK_DIR" --calibration "$RIG_YAML"
 ```
 
-The artifact paths referenced by the batch YAML must match the fitted outputs.
-A task-level rotation correction requires a preliminary unrotated ego
-experiment and is fitted with `correction.fit_rotation`. See
-[evaluation/README.md](evaluation/README.md) for the held-out protocol, and use
-the correction commands' `--help` output for fitting options.
+Repeat video reconstruction and Hand2Gripper for each ego episode. For two arms select `--arm-mode bimanual --active-sides left right`.
 
-## 4. Batch-process ego data
+### Fit and apply the transformation
 
-### 4.1 Inspect the plan
+Create a JSON manifest with the following structure. Paths resolve relative to the manifest. Expand each list with distinct episodes. The method requires at least six episodes per domain; the paper uses 20 robot fitting episodes. Scene coordinates must describe the same task landmark in both domains. For target-relative image coordinates use `evaluation.scene_features.target_relative_scene(object_uv, target_uv, target_bbox_xywh)` on each episode's initial view. Specify the actual sequence of gripper **transitions** for the task.
 
-Resolve the dataset, episodes, trim windows, stages, and variants without
-creating outputs:
+```json
+{
+  "side": "right",
+  "events": ["open", "close", "open"],
+  "ego": [{"path": "human/000/eef.json", "scene": [0.2, -0.3]}],
+  "robot": [{"path": "robot_fk/episode_000000.json", "scene": [0.1, 0.2]}]
+}
+```
 
 ```bash
-$PY -m preprocess.batch_preprocess \
-  --config cfg/preprocess/batch/stack_cola_h2g_ablation.yaml \
-  --dry-run
+python -m correction.transform fit fit.json right-model.json
+python -m correction.transform apply right-model.json human/000/eef.json right-000.npz --scene 0.2 -0.3
 ```
 
-### 4.2 Validate one episode
+Fit each active arm separately. Each NPZ stores native timestamps, target-frame position in metres, xyzw quaternion, gripper state (1 closed), validity, side and target frame. Supply the source episode's own scene coordinates when applying a fit.
 
-Process episode 0 without creating a temporary one-episode LeRobot package:
+### Evaluate new episodes
+
+For `python -m evaluation.heldout evaluation.json`, use the same ego list and a robot fitting pool of at least 20. Replace `side` with `"sides":["right"]` or both arms. Add a `holdout` list of robot FK records with the same path field. Use 60 distinct holdout episodes for the paper protocol. For trajectory-reference discrepancy add `"pairs":[[0,2],[1,0]]` etc., indexing ego and holdout lists by matched initial layouts. Only the DTW evaluation consumes these pairs. Optional `alignment` settings match the [evaluation interface](evaluation/README.md).
+
+The evaluator samples three 20-demo fits, computes pose MMD² over 200 balanced subsets and reports a disjoint Real–Real reference. Multiply the reported MMD² by 1000 for the table units. For supplied pairs it also reports accumulated DTW position cost in mm divided by average valid sample count, and mean geodesic orientation error in degrees.
+
+### Package and train π0.5
+
+Create a training manifest referring to the original head videos and per-arm transformed labels or robot FK files. Use whole per-episode videos. Set the prompt to the demonstrated task and include all selected training episodes. This recipe masks both wrist views, splits at invalid frames, and uses the next valid contiguous frame as each action target.
+
+```json
+{
+  "prompt": "pick the cube and stack it on the plate",
+  "sides": ["right"],
+  "robot_info": "robot/meta/info.json",
+  "episodes": [
+    {"domain":"ego","id":0,"video":"human/000.mp4","right":"right-000.npz"},
+    {"domain":"real","id":0,"video":"robot/head-000.mp4","fk":"robot_fk/episode_000000.json"}
+  ]
+}
+```
 
 ```bash
-$PY -m preprocess.batch_preprocess \
-  --config cfg/preprocess/batch/stack_cola_h2g_ablation.yaml \
-  --episodes 0 \
-  --stages wilor,eef,correct,retarget,visualize
+python -m training.package_trajectories train.json outputs/lerobot/local/my_task
+git clone --recurse-submodules https://github.com/Physical-Intelligence/openpi.git thirdparty/openpi
+(cd thirdparty/openpi && git checkout 215abfb217dbac7d5f1273282331b9b1866c0479 && git submodule update --init --recursive && GIT_LFS_SKIP_SMUDGE=1 uv sync && uv pip install torchcodec==0.5.0)
 ```
 
-Inspect the raw/final EEF, grasp events, IK, and diagnostic videos before the
-complete run.
-
-### 4.3 Process the complete dataset
+Apply OpenPI's PyTorch transformers replacement as described in its pinned README, and obtain its PyTorch π0.5 base weights. Set `WEIGHTS` to the directory containing `model.safetensors`. On a CUDA host run:
 
 ```bash
-$PY -m preprocess.batch_preprocess \
-  --config cfg/preprocess/batch/stack_cola_h2g_ablation.yaml
+TATE_ROOT="$PWD" DATASET=my_task WEIGHTS="$WEIGHTS" PER_GPU_BS=8 NUM_EPOCHS=10 \
+  bash scripts/train_arx_pi05_state.sh
 ```
 
-Omitting `--stages` is equivalent to `--stages all`:
-
-| Stage | Result |
-| --- | --- |
-| `wilor` | Ego RGB to shared two-hand reconstruction caches |
-| `eef` | Each Hand2Gripper mode to robot-frame raw TCP trajectories |
-| `correct` | Each H2G/correction combination to final EEF trajectories |
-| `retarget` | Final EEF to ARX joint IK trajectories |
-| `visualize` | RGB + WiLoR + raw EEF diagnostic videos |
-| `package` | Final EEF/IK written into one LeRobot training dataset per run |
-
-Batch processing resumes by default: repeating a command skips complete outputs
-with matching signatures. Do not normally add `--fail-fast`, so one bad episode
-does not stop the remaining dataset. See
-[preprocess/BATCH_PREPROCESS.md](preprocess/BATCH_PREPROCESS.md) for stage-only
-runs, forced regeneration, episode/run filters, failure semantics, and output
-paths.
-
-The example experiment ID may change as configurations evolve. Read the current
-`experiment_id` from the batch YAML and replace
-`stack_cola_h2g_ablation_v6` in the commands below when necessary.
-
-## 5. Inspect experiment outputs
-
-```text
-outputs/experiments/stack_cola_h2g_ablation_v6/
-├── manifest.json
-├── manifest.tsv
-├── resolved_experiment.yaml
-├── logs/
-├── artifacts/eef/<h2g-id>/episode_000000/eef_raw.json
-├── artifacts/variants/<run-id>/episode_000000/eef.json
-├── artifacts/variants/<run-id>/episode_000000/ik.npz
-├── artifacts/visualizations/<h2g-id>/episode_000000/wilor_eef_vis.mp4
-└── datasets/<run-id>/
-```
-
-`manifest.json` is the evaluation entry point and complete experiment
-provenance. `datasets/<run-id>` contains the LeRobot datasets used for policy
-training.
-
-## 6. Run held-out evaluation
-
-First use a dry run to verify the ego cohort, real split, active arms, variants,
-and pair count:
-
-```bash
-$PY -m evaluation.run_eval \
-  --experiment-manifest outputs/experiments/stack_cola_h2g_ablation_v6/manifest.json \
-  --real-manifest outputs/arx_real_flange/stack_cola_arx/manifest.json \
-  --real-split cfg/evaluation/splits/stack_cola_real_v1.json \
-  --eval-config cfg/evaluation/stack_cola_arx.yaml \
-  --out outputs/evaluation/stack_cola_h2g_ablation_v6_lifego \
-  --dry-run
-```
-
-Then run or resume evaluation:
-
-```bash
-$PY -m evaluation.run_eval \
-  --experiment-manifest outputs/experiments/stack_cola_h2g_ablation_v6/manifest.json \
-  --real-manifest outputs/arx_real_flange/stack_cola_arx/manifest.json \
-  --real-split cfg/evaluation/splits/stack_cola_real_v1.json \
-  --eval-config cfg/evaluation/stack_cola_arx.yaml \
-  --out outputs/evaluation/stack_cola_h2g_ablation_v6_lifego \
-  --resume
-```
-
-Cross-variant results are written to `comparison.csv` and `comparison.json`.
-Each variant directory contains its aggregate summary, episode metrics,
-exclusion reasons, and saved alignments. See
-[evaluation/README.md](evaluation/README.md) for metrics and filters.
-
-## 7. Replay in MuJoCo
-
-Select a successful final run and episode:
-
-```bash
-EXP=outputs/experiments/stack_cola_h2g_ablation_v6
-RUN=finger_center_hys085__xyz_mean_target_min_bending_all_anchors
-EEF="$EXP/artifacts/variants/$RUN/episode_000000/eef.json"
-IK="$EXP/artifacts/variants/$RUN/episode_000000/ik.npz"
-```
-
-Use EEF marker replay to inspect TCP positions and orientations:
-
-```bash
-$PY real2sim/replay_arx_mujoco.py \
-  --mode eef \
-  --data "$EEF" \
-  --viewer
-```
-
-Use joint replay to inspect robot and gripper motion produced by IK:
-
-```bash
-$PY real2sim/replay_arx_mujoco.py \
-  --mode joint \
-  --data "$IK" \
-  --viewer
-```
-
-Compare real TCP and ego EEF paths before/after correction, with grasp-event
-correspondences and pose errors:
-
-```bash
-$PY real2sim/replay_traj_compare_mujoco.py \
-  --realbot outputs/arx_real_flange/stack_cola_arx/episode_000000.json \
-  --eef outputs/experiments/stack_cola_v2_50/artifacts/variants/finger_center_hys085__none/episode_000000/eef.json \
-  --corrected-eef outputs/experiments/stack_cola_v2_50/artifacts/variants/finger_center_hys085__position_rotation/episode_000000/eef.json \
-  --side both \
-  --viewer
-```
-
-Remove `--viewer` and add `--out outputs/replay/example.mp4` to render an MP4
-instead of opening the interactive viewer.
-
-## 8. Replay on the real robot
-
-Before hardware execution, inspect the IK in MuJoCo and run the real-robot
-script without `--execute`:
-
-```bash
-$PY real2sim/replay_arx_realbot.py \
-  --data "$IK" \
-  --sdk-root /home/qijun/ARX5_beta \
-  --speed 0.5 \
-  --ramp-time 8
-```
-
-After verifying joint ranges, velocity limits, side assignment, and gripper
-commands, use the ARX SDK environment to connect to hardware:
-
-```bash
-/home/qijun/ARX5_beta/.venv/bin/python real2sim/replay_arx_realbot.py \
-  --data "$IK" \
-  --sdk-root /home/qijun/ARX5_beta \
-  --left-can can1 \
-  --right-can can3 \
-  --speed 0.5 \
-  --ramp-time 8 \
-  --execute \
-  --yes-i-understand-risk
-```
-
-Hardware execution sends real arm and gripper commands. Confirm that emergency
-stop or power cutoff is available, the workspace is clear, and CAN ports match
-the intended arms. Start at reduced speed. On normal completion, the script
-holds the final pose until the operator presses Enter and then returns the arms
-home; abnormal exits enter protect mode.
-
-To sparsify corrected EEF into hardware waypoints instead of replaying the
-batch-generated IK, use `real2sim/replay_arx_eef_waypoints.py`. Run its offline
-IK/FK check first, then add `--execute --yes-i-understand-risk`. Refer to
-`--help` and the script's safety limits before hardware use.
+This computes normalization statistics and trains with discrete state inputs. Set batch size, epochs and state inputs to the condition being reproduced. See the [training guide](training/README.md) for other policy configurations and the [ARX workflow](docs/arx-workflow.md) for batch processing, IK and replay.

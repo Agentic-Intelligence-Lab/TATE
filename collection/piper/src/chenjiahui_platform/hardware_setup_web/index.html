@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Piper · 接线核验台</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<aside class="sidebar"><div class="brand"><span class="brand-icon">P</span><div>PIPER<span>硬件工作台</span></div></div><div class="nav-label">搬迁后重新适配</div><nav><a class="active" href="#arms"><b>01</b> 左右臂识别</a><a href="#cameras"><b>02</b> 相机视角</a><a href="#result"><b>03</b> 核验结果</a></nav><div class="sidebar-note"><span class="outline-dot"></span>仅识别与短时预览<p>不使能机械臂<br>不发送 CAN 指令<br>不启动模型或采集</p></div><div class="host">REMOTE HOST <strong id="host">连接中…</strong></div></aside>
+<main><header><div class="eyebrow">HARDWARE / IDENTITY</div><div class="heading"><div><h1>把每一根线，对应到正确的机械臂。</h1><p>不用找外壳上的编号。通过一次拔插，让系统读出设备身份。</p></div><span id="connection" class="badge muted">正在连接</span></div></header>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+<section class="overview"><div><span>CAN 适配器</span><strong id="can-count">—</strong><small>实时 USB 识别</small></div><div><span>已确认的机械臂</span><strong id="confirmed-count">0 <em>/ 2</em></strong><small>以现场拔插为依据</small></div><div><span>相机在线</span><strong id="camera-count">—</strong><small id="camera-speed">正在检查连接速度</small></div></section>
+<section id="arms"><div class="section-title"><div><span class="number">01</span><h2>先确认左右从臂</h2></div><span class="muted">沿用搬迁前的左右定义</span></div>
+<div class="info"><strong>测试时只动目标 CAN 适配器的 USB 插头。</strong><p>先结束控制和采集，关闭目标机械臂电源。沿着这只机械臂的 CAN 线找到适配器，识别时拔它接入扩展坞的 USB 端，再插回。不要拔扩展坞总线；只关机械臂电源不会让 USB 设备消失。</p></div>
+<div id="wizard" class="wizard" hidden></div>
+<div id="arm-cards" class="arm-grid"></div>
+<details class="device-details"><summary>查看实时设备与电子序列号 <span>这些编号不一定印在外壳上</span></summary><div id="device-list"></div></details>
+</section>
+<section id="cameras"><div class="section-title"><div><span class="number">02</span><h2>确认相机视角</h2></div><span class="muted">每次只开一台，5 秒后自动释放</span></div><p class="section-copy">点击查看画面，确认它实际安装的位置。也可以用手遮一下目标镜头，再抓取画面对照。</p><div id="camera-cards" class="camera-grid"></div><div id="camera-warning"></div></section>
+<section id="result"><div class="section-title"><div><span class="number">03</span><h2>保存这次核验</h2></div><span id="save-status" class="badge muted">尚未保存</span></div><div class="result-card"><div><h3>按电子序列号保存，避免再被 can0 / can1 搞混</h3><p>左右臂都确认后，可保存现场映射并导出。正式运行配置暂不改写；保存后交给 Codex 核对并接入你的实际运行入口。</p><div id="mapping-summary"></div></div><div class="result-actions"><button id="save" class="primary" disabled>保存核验结果</button><a id="download" class="download" href="/api/export" hidden>下载映射 JSON ↓</a></div></div></section>
+<section class="events-section"><h3>最近的设备变化</h3><div id="events" class="events"><p>等待 USB 设备变化…</p></div></section><footer>本页不会根据接口编号自动交换左右臂。<span id="updated"></span></footer>
+</main>
+<dialog id="preview-dialog"><div class="dialog-top"><div><span class="eyebrow">CAMERA SNAPSHOT</span><h2>确认这台相机的位置</h2></div><button id="close-preview" class="icon-button" aria-label="关闭预览">×</button></div><div id="preview-content" class="preview-content"></div><div class="dialog-bottom"><div><label for="camera-role">实际安装位置</label><select id="camera-role"><option value="head">头部相机</option><option value="left_wrist">左腕相机</option><option value="right_wrist">右腕相机</option><option value="front_view">前方辅助相机</option></select></div><button id="confirm-camera" class="primary" disabled>确认这个视角</button></div><p class="dialog-hint">这是本次短时采集的快照，不是持续直播。</p></dialog>
+<script src="/app.js"></script></body></html>

@@ -369,6 +369,7 @@ def _validate_rigid_transform(value: Any, name: str) -> np.ndarray:
 
 def _load_tcp_local_transforms(
     calibration: dict[str, Any],
+    hand2gripper_mode: str = FingerCenter.MODE_NAME,
 ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
     extra = calibration.get("extra_transforms") or {}
     T_hand_to_ee = _validate_rigid_transform(
@@ -381,6 +382,7 @@ def _load_tcp_local_transforms(
     configured_by_side = extra.get("T_tcp_in_hand") or {}
     transforms: dict[str, np.ndarray] = {}
     sources: dict[str, str] = {}
+    convention_adjustments: dict[str, Any] = {}
     for side in ("right", "left"):
         configured = configured_by_side.get(side)
         if configured is None:
@@ -391,6 +393,18 @@ def _load_tcp_local_transforms(
                 configured, f"extra_transforms.T_tcp_in_hand.{side}"
             )
             sources[side] = f"extra_transforms.T_tcp_in_hand.{side}"
+        if hand2gripper_mode == "qwen" and side == "left":
+            # Qwen's left hand frame already negates jaw and up relative to
+            # the convention expected by the calibrated local TCP transform.
+            # Change the transform's input basis, not the hand estimator or
+            # camera extrinsics. With the ARX calibration this is equivalent
+            # to a TCP-local Rx(pi), determined entirely from axis definitions.
+            gauge = np.diag([-1.0, 1.0, -1.0, 1.0])
+            transforms[side] = gauge @ transforms[side]
+            convention_adjustments[side] = {
+                "reason": "qwen left jaw/up input-frame sign convention",
+                "T_common_hand_in_method_hand": safe_list(gauge),
+            }
     return transforms, {
         "T_hand_to_ee": safe_list(T_hand_to_ee),
         "T_ee_axis_correct": safe_list(T_ee_axis_correct),
@@ -398,6 +412,7 @@ def _load_tcp_local_transforms(
             side: safe_list(transform) for side, transform in transforms.items()
         },
         "source_by_side": sources,
+        "convention_adjustments": convention_adjustments,
         "composition": "T_tcp_in_cam = T_hand2gripper_hand_in_cam @ T_tcp_in_hand[side]",
     }
 
@@ -578,7 +593,9 @@ def export_eef_from_cache(
             for side in ("right", "left")
         }
     )
-    tcp_local_transforms, tcp_transform_meta = _load_tcp_local_transforms(calibration)
+    tcp_local_transforms, tcp_transform_meta = _load_tcp_local_transforms(
+        calibration, hand2gripper_mode=mode
+    )
     arm_transforms, transform_meta = load_arm_camera_transforms(calibration)
     frame_names = transform_meta["frame_names"]
     frames = []

@@ -16,6 +16,7 @@ import time
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -28,6 +29,8 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 if str(APP_ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(APP_ROOT))
 
+from deployment.evaluation_video import EvaluationVideo
+from deployment.checkpoint_config import config_fingerprint
 from deployment.constants import CAMERA_SERIALS, DEFAULT_CHECKPOINT_DIR, PREVIEW_DIR, checkpoint_status  # noqa: E402
 
 
@@ -57,13 +60,13 @@ def selected_checkpoint(raw_path: str | None) -> Path:
         raise HTTPException(400, f"checkpoint 路径不可用: {exc}") from exc
 
 
-def model_fingerprint(checkpoint_dir: Path) -> tuple[str, int, int] | None:
+def model_fingerprint(checkpoint_dir: Path, state_input: str = "auto") -> tuple | None:
     model = checkpoint_dir / "model.safetensors"
     try:
         stat = model.stat()
     except OSError:
         return None
-    return str(checkpoint_dir), stat.st_size, stat.st_mtime_ns
+    return str(checkpoint_dir), stat.st_size, stat.st_mtime_ns, state_input, config_fingerprint(checkpoint_dir)
 
 
 def fold_task_active() -> bool:
@@ -85,15 +88,23 @@ class StartRequest(BaseModel):
     arm_mode: str = "single"
     prompt: str = "pick the cube and stack it on the blue plate"
     checkpoint_path: str = str(DEFAULT_CHECKPOINT_DIR)
+    state_input: Literal["auto", "on", "off"] = "auto"
     fps: float = Field(default=5.0, ge=1, le=50)
     n_action_steps: int = Field(default=50, ge=1, le=50)
+    gripper_feedback_threshold: float = Field(default=-2.6, allow_inf_nan=False)
+    gripper_feedback_comparison: Literal["gt", "gte"] = "gte"
     gripper_threshold: float = Field(default=0.5, ge=0, le=1)
     start_pose: bool = False
+    head_only: bool = False
+    grasp_wait: bool = False
+    grasp_wait_replan: bool = False
+    grasp_wait_seconds: float = Field(default=0.5, ge=0.05, le=5.0)
     tcp_offset_m: tuple[float, float, float] = (0.15, 0.0, 0.0)
 
 
 class CheckpointRequest(BaseModel):
     checkpoint_path: str = str(DEFAULT_CHECKPOINT_DIR)
+    state_input: Literal["auto", "on", "off"] = "auto"
 
 
 class ProcessManager:
@@ -111,15 +122,16 @@ class ProcessManager:
         self.process: subprocess.Popen[bytes] | None = None
         self.master_fd: int | None = None
         self.mode = "idle"
+        self.video = EvaluationVideo(lambda role: latest_camera_frame(role))
         self.last_result = "尚未运行"
         self.started_at: float | None = None
         self.logs: deque[str] = deque(maxlen=300)
-        self.smoke_fingerprint: tuple[str, int, int] | None = None
+        self.smoke_fingerprint: tuple | None = None
         self.active_checkpoint: Path | None = None
         self.active_arm_mode: str | None = None
         self.policy_process: subprocess.Popen[bytes] | None = None
         self.policy_checkpoint: Path | None = None
-        self.policy_fingerprint: tuple[str, int, int] | None = None
+        self.policy_fingerprint: tuple | None = None
         self.policy_state = "idle"
         self.policy_error: str | None = None
         self._record_locked("CONSOLE_STARTED")
@@ -138,6 +150,15 @@ class ProcessManager:
     def record(self, line: str) -> None:
         with self.lock:
             self._record_locked(line)
+
+    def _start_video(self, checkpoint_dir):
+        if checkpoint_dir is None:
+            return
+        try:
+            path = self.video.start(checkpoint_dir)
+        except Exception as exc:
+            raise HTTPException(409, f"HEAD 评估录像无法启动: {exc}") from exc
+        self._record_locked(f"EVAL_VIDEO_STARTED path={path}")
 
     def _append(self, value: str) -> None:
         with self.lock:
@@ -162,21 +183,25 @@ class ProcessManager:
                     self.mode = "testing"
                     self.last_result = "真机测试运行中"
                 elif clean.startswith("HOLDING_POSITION"):
+                    self.video.stop()
                     self.mode = "holding"
                     self.last_result = "机械臂保持在最终位置；可继续测试或复位"
                 elif clean.startswith("BIMANUAL_HOLD_FAILED"):
+                    self.video.stop()
                     self.mode = "holding"
                     self.last_result = "保持指令失败，无法保证位置保持；请立即检查硬件，勿继续推理"
                 elif clean.startswith("BIMANUAL_PREPARING"):
                     self.mode = "preparing"
                     self.last_result = "正在重新检查目标，等待确认后继续测试"
                 elif clean.startswith("RESUME_CONFIG_REJECTED"):
+                    self.video.stop()
                     self.mode = "holding"
                     self.last_result = clean
                 elif clean.startswith("RESET_ACCEPTED"):
                     self.mode = "resetting"
                     self.last_result = "机械臂正在回到零位"
                 elif clean.startswith("HOME_REACHED"):
+                    self.video.stop()
                     self.mode = "holding"
                     self.last_result = "机械臂已回到零位并保持；可重新准备测试"
                 elif clean.startswith("RESUMED_FROM_HOLD"):
@@ -228,8 +253,8 @@ class ProcessManager:
         self.policy_checkpoint = None
         self.policy_fingerprint = None
 
-    def ensure_policy(self, checkpoint_dir: Path) -> dict:
-        fingerprint = model_fingerprint(checkpoint_dir)
+    def ensure_policy(self, checkpoint_dir: Path, state_input: str = "auto") -> dict:
+        fingerprint = model_fingerprint(checkpoint_dir, state_input)
         if fingerprint is None:
             raise HTTPException(409, "checkpoint 模型文件不存在")
         with self.lock:
@@ -238,12 +263,13 @@ class ProcessManager:
                 and self.policy_process.poll() is None
                 and self.policy_fingerprint == fingerprint
             ):
-                return self.policy_snapshot(checkpoint_dir)
+                return self.policy_snapshot(checkpoint_dir, state_input)
         self.hold_for_policy_switch()
         with self.lock:
             self._stop_policy_locked()
             child_env = os.environ.copy()
             child_env["TATE_CHECKPOINT_DIR"] = str(checkpoint_dir)
+            child_env["TATE_STATE_INPUT"] = state_input
             process = subprocess.Popen(
                 [str(POLICY_PYTHON), str(POLICY_SCRIPT), "--mode", "serve", "--port", "8019"],
                 cwd=APP_ROOT,
@@ -259,7 +285,7 @@ class ProcessManager:
             self.policy_error = None
             self._record_locked(f"$ TATE_CHECKPOINT_DIR={checkpoint_dir} {POLICY_PYTHON} {POLICY_SCRIPT} --mode serve --port 8019")
             threading.Thread(target=self._policy_reader, args=(process,), daemon=True).start()
-            return self.policy_snapshot(checkpoint_dir)
+            return self.policy_snapshot(checkpoint_dir, state_input)
 
     def hold_for_policy_switch(self) -> None:
         """Stop policy actions before replacing the local policy server."""
@@ -287,11 +313,12 @@ class ProcessManager:
             time.sleep(0.1)
         raise HTTPException(409, "右臂尚未进入保持状态，暂不能切换 checkpoint")
 
-    def policy_snapshot(self, checkpoint_dir: Path) -> dict:
+    def policy_snapshot(self, checkpoint_dir: Path, state_input: str = "auto") -> dict:
         with self.lock:
-            matching = self.policy_fingerprint == model_fingerprint(checkpoint_dir)
+            matching = self.policy_fingerprint == model_fingerprint(checkpoint_dir, state_input)
             return {
                 "policy_state": self.policy_state if matching else "idle",
+                "state_input": state_input,
                 "policy_loaded": matching and self.policy_state == "ready",
                 "policy_checkpoint": str(self.policy_checkpoint) if matching and self.policy_checkpoint else None,
                 "policy_error": self.policy_error if matching else None,
@@ -325,6 +352,7 @@ class ProcessManager:
                         self.last_result = "任务已停止，原控制服务正在恢复"
                     else:
                         self.last_result = f"进程退出，状态码 {code}"
+                    self.video.stop()
                     self.mode = "idle"
                     self.process = None
                     self.master_fd = None
@@ -336,6 +364,8 @@ class ProcessManager:
         with self.lock:
             if self.process is not None and self.process.poll() is None:
                 raise HTTPException(409, "已有 TATE 任务在运行")
+            if mode == "preparing":
+                self._start_video(checkpoint_dir)
             master_fd, slave_fd = pty.openpty()
             child_env = os.environ.copy()
             if checkpoint_dir is not None:
@@ -350,6 +380,10 @@ class ProcessManager:
                     start_new_session=True,
                     close_fds=True,
                 )
+            except Exception:
+                os.close(master_fd)
+                self.video.stop()
+                raise
             finally:
                 os.close(slave_fd)
             self.process = process
@@ -411,6 +445,7 @@ class ProcessManager:
         with self.lock:
             process = self.process
             if process is None or process.poll() is not None:
+                self.video.stop()
                 self.last_result = "当前没有运行中的任务"
                 return
             self.mode = "stopping"
@@ -423,8 +458,9 @@ class ProcessManager:
                     os.kill(robot_pid, signal.SIGUSR2)
             except ProcessLookupError:
                 pass
+            self.video.stop()
 
-    def resume(self, *, fps: float, n_action_steps: int, gripper_threshold: float, tcp_offset_m: tuple[float, float, float], start_pose: bool, prompt: str, arm_mode: str) -> bool:
+    def resume(self, *, fps: float, n_action_steps: int, gripper_threshold: float, tcp_offset_m: tuple[float, float, float], start_pose: bool, prompt: str, arm_mode: str, head_only: bool = False, grasp_wait: bool = False, grasp_wait_replan: bool = False, grasp_wait_seconds: float = 0.5, gripper_feedback_threshold: float = -2.6, gripper_feedback_comparison: str = "gte", checkpoint_dir: Path | None = None) -> bool:
         with self.lock:
             if self.mode != "holding" or self.process is None or self.process.poll() is not None or self.master_fd is None:
                 return False
@@ -438,13 +474,26 @@ class ProcessManager:
                     "fps": fps,
                     "n_action_steps": n_action_steps,
                     "gripper_threshold": gripper_threshold,
+                    "gripper_feedback_threshold": gripper_feedback_threshold,
+                    "gripper_feedback_comparison": gripper_feedback_comparison,
                     "tcp_offset_m": tcp_offset_m,
                     "start_pose": start_pose,
+                    "head_only": head_only,
+                    "grasp_wait": grasp_wait,
+                    "grasp_wait_replan": grasp_wait_replan,
+                    "grasp_wait_seconds": grasp_wait_seconds,
                     "prompt": prompt,
                 },
                 separators=(",", ":"),
             )
-            os.write(self.master_fd, ("RESUME " + command + "\n").encode("utf-8"))
+            selected = checkpoint_dir or self.active_checkpoint
+            self._start_video(selected)
+            try:
+                os.write(self.master_fd, ("RESUME " + command + "\n").encode("utf-8"))
+            except Exception:
+                self.video.stop()
+                raise
+            self.active_checkpoint = selected
             self.last_result = "正在应用新参数并继续测试"
             self.mode = "preparing"
             return True
@@ -461,7 +510,7 @@ class ProcessManager:
             self.last_result = "已请求机械臂回到零位"
             return True
 
-    def snapshot(self, checkpoint_dir: Path = DEFAULT_CHECKPOINT_DIR) -> dict:
+    def snapshot(self, checkpoint_dir: Path = DEFAULT_CHECKPOINT_DIR, state_input: str = "auto") -> dict:
         with self.lock:
             running = self.process is not None and self.process.poll() is None
             return {
@@ -474,8 +523,9 @@ class ProcessManager:
                 "result": self.last_result,
                 "smoke_ready": self.smoke_fingerprint is not None and self.smoke_fingerprint == model_fingerprint(checkpoint_dir),
                 "logs": list(self.logs),
+                "evaluation_video": self.video.snapshot(),
                 "log_path": str(self.log_path) if self.log_path is not None else None,
-                **self.policy_snapshot(checkpoint_dir),
+                **self.policy_snapshot(checkpoint_dir, state_input),
             }
 
     def shutdown(self) -> None:
@@ -531,6 +581,8 @@ def latest_camera_frame(role: str) -> tuple[bytes, int] | None:
     if role not in CAMERA_SERIALS:
         return None
     candidates = [PREVIEW_DIR / f"{role}.jpg", IDLE_PREVIEW_DIR / f"{role}.jpg"]
+    if role == "head":
+        candidates.append(PREVIEW_DIR / "head.capture.jpg")
     existing = []
     for path in candidates:
         try:
@@ -589,14 +641,14 @@ def index() -> str:
 
 
 @app.get("/api/checkpoint")
-def checkpoint(checkpoint_path: str | None = None) -> dict:
+def checkpoint(checkpoint_path: str | None = None, state_input: Literal["auto", "on", "off"] = "auto") -> dict:
     selected = selected_checkpoint(checkpoint_path)
     partial = selected / "model.safetensors.partial"
     return {
         **checkpoint_status(selected),
         "policy_python_present": POLICY_PYTHON.is_file() and POLICY_READY_MARKER.is_file(),
         "partial_bytes": partial.stat().st_size if partial.is_file() else None,
-        **manager.policy_snapshot(selected),
+        **manager.policy_snapshot(selected, state_input),
     }
 
 
@@ -608,12 +660,12 @@ def load_policy(req: CheckpointRequest, x_control_token: str | None = Header(def
         raise HTTPException(409, "模型权重、归一化文件或 tokenizer 尚未齐全")
     if not POLICY_PYTHON.is_file() or not POLICY_READY_MARKER.is_file():
         raise HTTPException(409, "OpenPI 推理环境尚未安装")
-    return manager.ensure_policy(selected)
+    return manager.ensure_policy(selected, req.state_input)
 
 
 @app.get("/api/status")
-def status(checkpoint_path: str | None = None) -> dict:
-    return manager.snapshot(selected_checkpoint(checkpoint_path))
+def status(checkpoint_path: str | None = None, state_input: Literal["auto", "on", "off"] = "auto") -> dict:
+    return manager.snapshot(selected_checkpoint(checkpoint_path), state_input)
 
 
 @app.get("/camera/{role}")
@@ -638,9 +690,9 @@ def start(req: StartRequest, x_control_token: str | None = Header(default=None))
         raise HTTPException(409, "模型权重、归一化文件或 tokenizer 尚未齐全")
     if not POLICY_PYTHON.is_file() or not POLICY_READY_MARKER.is_file():
         raise HTTPException(409, "OpenPI 推理环境尚未安装")
-    policy = manager.policy_snapshot(selected)
+    policy = manager.policy_snapshot(selected, req.state_input)
     if req.mode == "check":
-        return manager.ensure_policy(selected)
+        return manager.ensure_policy(selected, req.state_input)
     if not policy["policy_loaded"]:
         raise HTTPException(409, "请先点击“确认并加载 checkpoint”，等待权重加载完成")
     if req.mode == "smoke":
@@ -651,7 +703,7 @@ def start(req: StartRequest, x_control_token: str | None = Header(default=None))
         except (OSError, URLError) as exc:
             raise HTTPException(503, f"策略服务不可用: {exc}") from exc
         manager.record(f"SMOKE_INFERENCE_OK {result}")
-        return {"ok": True, **manager.policy_snapshot(selected)}
+        return {"ok": True, **manager.policy_snapshot(selected, req.state_input)}
     tcp_offset = tuple(float(value) for value in req.tcp_offset_m)
     if not all(math.isfinite(value) for value in tcp_offset) or math.sqrt(sum(value * value for value in tcp_offset)) > 0.30:
         raise HTTPException(400, "TCP offset 必须是有限的三个数，且模长不超过 0.30 m")
@@ -659,10 +711,17 @@ def start(req: StartRequest, x_control_token: str | None = Header(default=None))
         fps=req.fps,
         n_action_steps=req.n_action_steps,
         gripper_threshold=req.gripper_threshold,
+        gripper_feedback_threshold=req.gripper_feedback_threshold,
+        gripper_feedback_comparison=req.gripper_feedback_comparison,
         tcp_offset_m=tcp_offset,
         start_pose=req.start_pose,
         prompt=prompt,
         arm_mode=req.arm_mode,
+        checkpoint_dir=selected,
+        head_only=req.head_only,
+        grasp_wait=req.grasp_wait,
+        grasp_wait_replan=req.grasp_wait_replan,
+        grasp_wait_seconds=req.grasp_wait_seconds,
     ):
         return {"ok": True, "mode": "testing"}
     command = [str(WRAPPER), "--execute"]
@@ -676,6 +735,14 @@ def start(req: StartRequest, x_control_token: str | None = Header(default=None))
             "--gripper-threshold", str(req.gripper_threshold),
         ]
         command += ["--tcp-offset-m", *(str(value) for value in tcp_offset)]
+        command += ["--gripper-feedback-threshold", str(req.gripper_feedback_threshold), "--gripper-feedback-comparison", req.gripper_feedback_comparison]
+        command += ["--grasp-wait-seconds", str(req.grasp_wait_seconds)]
+        if req.grasp_wait:
+            command.append("--grasp-wait")
+        if req.grasp_wait_replan:
+            command.append("--grasp-wait-replan")
+        if req.head_only:
+            command.append("--head-only")
         if req.start_pose:
             command.append("--start-pose")
     manager.launch(command, mode, checkpoint_dir=selected, arm_mode=req.arm_mode)

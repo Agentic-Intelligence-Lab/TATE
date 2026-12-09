@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "mode_id": "human_collect",
+  "display_name": "Human demonstration collection",
+  "adapter_id": "human_collect_v2",
+  "adapter_implemented": true,
+  "requires_policy": false,
+  "hardware_access": "passive_capture",
+  "requires_global_hardware_lock": true,
+  "cross_project_lock_ready": false,
+  "cross_project_guard": "process_scan_and_local_mutex",
+  "allows_project_switch_while_active": false,
+  "dataset_partition": "demonstrations"
+}

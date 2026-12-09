@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "profile_id": "piper_dual_arm_4cam",
+  "display_name": "Piper dual arm with three policy cameras and one auxiliary camera",
+  "execution_ready": true,
+  "passive_capture_ready": true,
+  "active_control_ready": true,
+  "review_status": "existing_rise_contract_mock_validated",
+  "robot_type": "piper",
+  "arm_topology": "dual_arm",
+  "control_type": "joint",
+  "action_type": "absolute",
+  "state_dim": 14,
+  "action_dim": 14,
+  "state_action_order": [
+    "left_j1",
+    "left_j2",
+    "left_j3",
+    "left_j4",
+    "left_j5",
+    "left_j6",
+    "left_gripper",
+    "right_j1",
+    "right_j2",
+    "right_j3",
+    "right_j4",
+    "right_j5",
+    "right_j6",
+    "right_gripper"
+  ],
+  "state_units": [
+    "rad", "rad", "rad", "rad", "rad", "rad", "m",
+    "rad", "rad", "rad", "rad", "rad", "rad", "m"
+  ],
+  "action_units": [
+    "rad", "rad", "rad", "rad", "rad", "rad", "m",
+    "rad", "rad", "rad", "rad", "rad", "rad", "m"
+  ],
+  "can_roles": {
+    "left": "can0",
+    "right": "can1"
+  },
+  "can_usb_addresses": {
+    "left": "004D00354148571420343133",
+    "right": "003F00464148570A20343133"
+  },
+  "camera_roles": [
+    "head",
+    "left_wrist",
+    "right_wrist",
+    "front_view"
+  ],
+  "cameras": {
+    "head": {
+      "serial": "254622073267",
+      "training_input": true,
+      "canonical_capture": true
+    },
+    "left_wrist": {
+      "serial": "244222071617",
+      "training_input": true,
+      "canonical_capture": true
+    },
+    "right_wrist": {
+      "serial": "317622070857",
+      "training_input": true,
+      "canonical_capture": true
+    },
+    "front_view": {
+      "serial": "254622079402",
+      "training_input": false,
+      "available_for_training": true,
+      "canonical_capture": true,
+      "local_only": false
+    }
+  },
+  "resource_lock": "piper_real_robot_global",
+  "real_hardware_requires_user_start": true
+}

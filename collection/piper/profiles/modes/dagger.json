@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "mode_id": "dagger",
+  "display_name": "DAgger rollout and intervention collection",
+  "adapter_id": "dagger_v1",
+  "adapter_implemented": false,
+  "requires_policy": true,
+  "hardware_access": "active_control_intervention_and_capture",
+  "requires_global_hardware_lock": true,
+  "cross_project_lock_ready": false,
+  "allows_project_switch_while_active": false,
+  "dataset_partition": "dagger",
+  "requires_human_review_before_commit": true
+}

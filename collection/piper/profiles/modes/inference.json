@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "mode_id": "inference",
+  "display_name": "Real-robot policy inference",
+  "adapter_id": "logistics_pi05_runtime_v1",
+  "adapter_implemented": true,
+  "runtime_profile_id": "logistics_pi05_pytorch_v1",
+  "runtime_profile_sha256": "c21f84fb63f1440d2a1451c48d69649d6eafa640d4c3f13e5ea2f9f70799c73a",
+  "model_server_implemented": true,
+  "active_client_implemented": true,
+  "implementation_sha256": "f7998dd776ae9756a92cc80ffeb7167f9579f92aea5b78d2e1625e9378f48b82",
+  "full_hash_before_load": true,
+  "strategy_adapters": {
+    "legacy": {
+      "adapter_id": "logistics_pi05_legacy_v1",
+      "implementation_sha256": "e432119c05db8d1f19affe4d6a559d34ba0b04aa8d63b28bf2f4aae79ebea764"
+    },
+    "rtc": {
+      "mode": "inference_guidance",
+      "adapter_id": null,
+      "implementation_sha256": null
+    },
+    "rtc_prefix": {
+      "adapter_id": "logistics_pi05_rtc_prefix_v1",
+      "implementation_sha256": "b4db3d1646a7c2da9115bbfe4474d3a807ee3c0865387679a665350931bcdf05"
+    }
+  },
+  "requires_policy": true,
+  "hardware_access": "active_control",
+  "requires_global_hardware_lock": true,
+  "cross_project_lock_ready": true,
+  "allows_project_switch_while_active": false,
+  "dataset_partition": null
+}

@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "name": "cube_e0r100_state",
+  "checkpoint": "/home/ps/Documents/tate-ckpts/cube_e0r100_state",
+  "asset_id": "local/cube_e0r100_state",
+  "prompt": "pick the cube and stack it on the blue plate",
+  "frame": "piper_right_base",
+  "pose_semantics": "TCP in Piper right base, local end-frame offset",
+  "active_sides": [
+    "right"
+  ],
+  "rotation": "quaternion_xyzw",
+  "action_dim": 16,
+  "action_horizon": 50,
+  "model": "pi05",
+  "model_python": "/home/ps/miniconda3/envs/openpi/bin/python",
+  "robot_python": "/home/ps/miniconda3/envs/lerobot/bin/python",
+  "tokenizer": "runtime/cache/openpi/big_vision/paligemma_tokenizer.model",
+  "can_mapping": "/etc/piper/can-map.json",
+  "hardware_lock": "/home/ps/Documents/chenjiahui/state/locks/piper_real_robot_global.lock",
+  "cameras": {
+    "head": "254622073267",
+    "left": "244222071617",
+    "right": "317622070857"
+  },
+  "camera_shape": [
+    480,
+    640,
+    3
+  ],
+  "camera_fps": 30,
+  "gripper_feedback_closed_below_m": 0.065,
+  "gripper_open_m": 0.1,
+  "gripper_closed_m": 0.0,
+  "gripper_effort": 1000,
+  "workspace_m": {
+    "x": [
+      0,
+      0.49
+    ],
+    "y": [
+      -0.11,
+      0.41
+    ],
+    "z": [
+      0.01,
+      0.39
+    ]
+  },
+  "limits": {
+    "max_step_m": null,
+    "max_step_deg": null,
+    "position_tolerance_m": 0.01,
+    "rotation_tolerance_deg": 5.0,
+    "tracking_timeout_s": 2.0,
+    "feedback_max_age_s": 0.25,
+    "camera_max_age_s": 0.25,
+    "speed_percent": 10,
+    "max_session_s": 300,
+    "heartbeat_timeout_s": 4,
+    "max_reinferences_after_rejection": 5,
+    "target_rejection_settle_s": 0.15,
+    "max_policy_latency_s": 5.0
+  },
+  "ui_port": 8091,
+  "policy_port": 8021,
+  "tcp_offset_m": [
+    0,
+    0,
+    0.145
+  ],
+  "state_input": "on",
+  "ui_defaults": {
+    "speed_percent": 10,
+    "fps": 20,
+    "steps": 30,
+    "threshold": 0.8
+  },
+  "execution_mode": "arx_streaming",
+  "limit_profile": "ARX common execution rules, Piper-specific physical envelope",
+  "tracking_governor": {
+    "enabled": true,
+    "lag_soft_m": 0.01,
+    "lag_hold_m": 0.04,
+    "lag_soft_deg": 3.0,
+    "lag_hold_deg": 12.0,
+    "stall_timeout_s": 8.0,
+    "goal_timeout_s": 30.0,
+    "stall_progress_scale": 0.05
+  },
+  "record_video_default": true,
+  "workspace_reference": {
+    "x": "controller_end",
+    "y": "controller_end",
+    "z": "tcp"
+  }
+}

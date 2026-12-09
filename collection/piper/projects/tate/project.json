@@ -1,0 +1,128 @@
+{
+  "schema_version": 2,
+  "project_id": "tate",
+  "display_name": "TATE 数据采集",
+  "enabled": true,
+  "task": {
+    "prompt": "Collect operator-supervised logistics package grasping demonstrations.",
+    "prompt_reviewed": true,
+    "annotation_family": "logistics",
+    "start_pose": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "failure_labels": [
+      "task_failed",
+      "bad_grasp",
+      "wrong_package_type",
+      "multi_object_grasp",
+      "object_dropped",
+      "package_damage",
+      "operator_abort",
+      "bad_recording"
+    ]
+  },
+  "profiles": {
+    "robot": "piper_dual_arm_4cam",
+    "policy": "pi05_h30_30hz"
+  },
+  "modes": [
+    "human_collect"
+  ],
+  "collection": {
+    "schema_version": 2,
+    "adapter_id": "human_collect_v2",
+    "default_type_id": "hard_package",
+    "types": [
+      {
+        "type_id": "hard_package",
+        "display_name": "硬包裹",
+        "dataset_name": "tate_hard_package_c0001",
+        "capture_contract_id": "capture_c0001",
+        "stream_id": "demonstrations",
+        "task_prompt": "Make sure the shipping label is facing upward, then push the parcel onto the conveyor.",
+        "prompt_reviewed": true,
+        "annotation_family": "logistics_hard_package",
+        "protocol_id": "hard_package_label_up_conveyor_v0002",
+        "protocol_reviewed": true,
+        "annotation_schema_id": "logistics_grasp_episode_v0001",
+        "failure_schema_id": "logistics_failure_labels_v0001",
+        "success_definition": "After recording, the operator accepts the demonstration, deletes it, or saves it as a failure.",
+        "num_episodes": 4000
+      },
+      {
+        "type_id": "soft_package",
+        "display_name": "软包裹",
+        "dataset_name": "tate_soft_package_c0001",
+        "capture_contract_id": "capture_c0001",
+        "stream_id": "demonstrations",
+        "task_prompt": "Grasp and flip the white soft package so that its shipping label faces upward, then push the label-up package onto the conveyor belt.",
+        "prompt_reviewed": true,
+        "annotation_family": "logistics_soft_package",
+        "protocol_id": "soft_package_label_up_conveyor_v0002",
+        "protocol_reviewed": true,
+        "annotation_schema_id": "logistics_grasp_episode_v0001",
+        "failure_schema_id": "logistics_failure_labels_v0001",
+        "success_definition": "After recording, the operator accepts the demonstration, deletes it, or saves it as a failure.",
+        "num_episodes": 3000
+      },
+      {
+        "type_id": "mixed_package",
+        "display_name": "混合包裹夹取",
+        "dataset_name": "tate_mixed_package_c0001",
+        "capture_contract_id": "capture_c0001",
+        "stream_id": "demonstrations",
+        "task_prompt": "Grasp one package from a mixed set of rigid and soft packages.",
+        "prompt_reviewed": true,
+        "annotation_family": "logistics_mixed_package",
+        "protocol_id": "mixed_package_grasp_v0001",
+        "protocol_reviewed": true,
+        "annotation_schema_id": "logistics_grasp_episode_v0001",
+        "failure_schema_id": "logistics_failure_labels_v0001",
+        "success_definition": "After recording, the operator accepts the demonstration, deletes it, or saves it as a failure."
+      }
+    ],
+    "capture_view_id": "piper_rgb_3cam_v1",
+    "capture_camera_roles": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "canonical_video_roles": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "default_training_view_id": "rgb_3cam_v1",
+    "training_views": [
+      {
+        "view_id": "rgb_3cam_v1",
+        "display_name": "三路训练视图",
+        "camera_roles": [
+          "head",
+          "left_wrist",
+          "right_wrist"
+        ]
+      }
+    ],
+    "fps": 30,
+    "num_episodes": 2000,
+    "episode_time_s": 120,
+    "resume": true,
+    "camera_width": 640,
+    "camera_height": 480
+  },
+  "migration_status": "development_only_hardware_not_tested"
+}

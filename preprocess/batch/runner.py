@@ -536,7 +536,8 @@ class BatchRunner:
         signature = fingerprint(
             {
                 "stage": "eef",
-                "version": 2,
+                # Old left-Qwen EEF caches used the wrong hand-frame basis.
+                "version": 3 if h2g["mode"] == "qwen" and "left" in self.config["trajectory"]["active_sides"] else 2,
                 "cache_sha256": file_sha256(cache) if cache.is_file() else None,
                 "h2g": h2g,
                 "eef_config_sha256": file_sha256(eef_config),

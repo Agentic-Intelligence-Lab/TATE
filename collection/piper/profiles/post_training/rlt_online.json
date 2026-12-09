@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "method_id": "rlt_online",
+  "display_name": "RLT 在线后训练",
+  "description": "使用已审查 rollout、价值反馈和在线更新闭环继续训练策略。",
+  "adapter_id": "rlt_online_v1",
+  "adapter_implemented": false,
+  "requires_checkpoint": true,
+  "requires_dataset_release": true,
+  "requires_rollout_review": true,
+  "hardware_access": "active_control_capture_and_learning",
+  "execution_environment": "piper_and_l20y",
+  "launch_enabled": false
+}

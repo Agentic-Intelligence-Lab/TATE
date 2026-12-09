@@ -218,7 +218,14 @@ def continuous_quaternions(values: np.ndarray) -> np.ndarray:
     return values
 
 
-def joints_to_eef(joints: np.ndarray, fk: ArxForwardKinematics) -> np.ndarray:
+def joints_to_eef(
+    joints: np.ndarray,
+    fk: ArxForwardKinematics,
+    *,
+    gripper_threshold: float = DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW,
+) -> np.ndarray:
+    if not np.isfinite(gripper_threshold):
+        raise ValueError("gripper_threshold must be finite")
     joints = np.asarray(joints, dtype=np.float32)
     if joints.ndim != 2 or joints.shape[1] != JOINT_DIM:
         raise ValueError(f"expected N x {JOINT_DIM} joints, got {joints.shape}")
@@ -229,9 +236,8 @@ def joints_to_eef(joints: np.ndarray, fk: ArxForwardKinematics) -> np.ndarray:
         for side, gripper_index in (("left", 6), ("right", 13)):
             pose = poses[side]["tcp"]
             quat = Rotation.from_matrix(pose[:3, :3]).as_quat()
-            # Keep the real and ego labels in the same binary convention as
-            # the diagnostic adapter: raw >= -2.6 means closed (1).
-            gripper = float(row[gripper_index] >= DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW)
+            # Physical gripper opening while holding an object is task-dependent.
+            gripper = float(row[gripper_index] >= gripper_threshold)
             values.extend([*pose[:3, 3], *quat, gripper])
         result[index] = values
     for offset in (3, 11):
@@ -286,7 +292,10 @@ def resolve_real_split(spec: TaskSpec, real_ids: set[int], args: argparse.Namesp
 
 
 class DatasetWriter:
-    def __init__(self, root: Path, source_info: dict[str, Any], spec: TaskSpec, split: str, mode: str, ego_image_mode: str, ego_selected_episode_ids: list[int], real_selected_episode_ids: list[int], active_mask: np.ndarray, split_source: str, overwrite: bool) -> None:
+    def __init__(self, root: Path, source_info: dict[str, Any], spec: TaskSpec, split: str, mode: str, ego_image_mode: str, ego_selected_episode_ids: list[int], real_selected_episode_ids: list[int], active_mask: np.ndarray, split_source: str, overwrite: bool, *, real_gripper_threshold: float = DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW) -> None:
+        if not np.isfinite(real_gripper_threshold):
+            raise ValueError("real_gripper_threshold must be finite")
+        self.real_gripper_threshold = float(real_gripper_threshold)
         if root.exists():
             if not overwrite:
                 raise FileExistsError(f"{root} exists; pass --overwrite")
@@ -319,6 +328,7 @@ class DatasetWriter:
         action: np.ndarray,
         source_frame_index: np.ndarray,
         image_mask: np.ndarray,
+        video_paths: dict[str, Path] | None = None,
     ) -> None:
         episode, length = len(self.episodes), len(state)
         if length == 0 or len(action) != length or len(source_frame_index) != length:
@@ -353,7 +363,7 @@ class DatasetWriter:
                 / f"chunk-{episode // 1000:03d}"
                 / f"file-{episode:03d}.mp4"
             )
-            video = source_video(source_root, key, source_episode)
+            video = video_paths[key] if video_paths is not None else source_video(source_root, key, source_episode)
             # A full valid episode may retain the source video.  Split runs
             # require their own clip: its frame zero must match row zero, and
             # the trailing frame supplies the final t -> t+1 action target.
@@ -397,7 +407,7 @@ class DatasetWriter:
             "policy.domain": {"dtype": "int8", "shape": [1], "names": ["0=ego,1=real"]}, "policy.source_episode_index": {"dtype": "int64", "shape": [1], "names": None}, "policy.source_frame_index": {"dtype": "int64", "shape": [1], "names": None},
         }
         info = {"codebase_version": "v2.1", "robot_type": "arx5_2025_bimanual_eef", "fps": int(self.source_info["fps"]), "total_episodes": len(self.episodes), "total_frames": self.global_index, "total_tasks": 1, "total_videos": len(VIDEO_KEYS), "total_chunks": (len(self.episodes) + 999) // 1000, "chunks_size": 1000, "data_path": "data/chunk-{episode_chunk:03d}/file-{episode_index:03d}.parquet", "video_path": "videos/{video_key}/chunk-{episode_chunk:03d}/file-{episode_index:03d}.mp4", "splits": {self.split: f"0:{len(self.episodes)}"}, "features": features,
-            "arx_eef": {"state_action_layout": EEF_NAMES, "action_alignment": "next_source_frame_state", "active_sides": list(self.spec.active_sides), "default_state_mask": self.active_mask.tolist(), "default_action_mask": self.active_mask.tolist(), "image_mask_order": IMAGE_MASK_NAMES, "coordinate_frame": "per-arm zero-flange frame", "gripper": "binary: 0=open, 1=closed; real raw >= -2.6 is closed"}}
+            "arx_eef": {"state_action_layout": EEF_NAMES, "action_alignment": "next_source_frame_state", "active_sides": list(self.spec.active_sides), "default_state_mask": self.active_mask.tolist(), "default_action_mask": self.active_mask.tolist(), "image_mask_order": IMAGE_MASK_NAMES, "coordinate_frame": "per-arm zero-flange frame", "gripper": f"binary: 0=open, 1=closed; real raw >= {self.real_gripper_threshold:g} is closed"}}
         state, action = np.concatenate(self.states), np.concatenate(self.actions)
         stat = lambda x: {"min": x.min(0).tolist(), "max": x.max(0).tolist(), "mean": x.mean(0).tolist(), "std": x.std(0).tolist(), "count": [len(x)]}
         write_json(self.root / "meta" / "info.json", info)
@@ -405,7 +415,7 @@ class DatasetWriter:
         write_jsonl(self.root / "meta" / "tasks.jsonl", [{"task_index": 0, "task": self.spec.prompt}])
         write_jsonl(self.root / "meta" / "episodes.jsonl", self.episodes)
         write_jsonl(self.root / "meta" / "episodes_stats.jsonl", [])
-        write_json(self.root / "cotrain_provenance.json", {"schema": "tate.arx_eef_cotrain_dataset", "schema_version": 3, "task": self.spec.name, "split": self.split, "mode": self.mode, "ego_image_mode": self.ego_image_mode, "ego_selected_episode_ids": self.ego_selected_episode_ids, "real_selected_episode_ids": self.real_selected_episode_ids, "ego_variant": str(self.spec.ego_root), "real_dataset": str(self.spec.real_root), "correction": str(self.spec.correction_path), "real_split_source": self.split_source, "gripper_binary_threshold_raw": DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW, "inactive_arm_policy": "canonical_identity_pose_with_per_element_loss_mask", "image_mask_counts": self.image_counts, "counts": self.counts, "episodes": self.provenance})
+        write_json(self.root / "cotrain_provenance.json", {"schema": "tate.arx_eef_cotrain_dataset", "schema_version": 3, "task": self.spec.name, "split": self.split, "mode": self.mode, "ego_image_mode": self.ego_image_mode, "ego_selected_episode_ids": self.ego_selected_episode_ids, "real_selected_episode_ids": self.real_selected_episode_ids, "ego_variant": str(self.spec.ego_root), "real_dataset": str(self.spec.real_root), "correction": str(self.spec.correction_path), "real_split_source": self.split_source, "gripper_binary_threshold_raw": self.real_gripper_threshold, "gripper_binary_comparison": ">=", "ego_gripper_binary_threshold_raw": DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW, "inactive_arm_policy": "canonical_identity_pose_with_per_element_loss_mask", "image_mask_counts": self.image_counts, "counts": self.counts, "episodes": self.provenance})
         return {"dataset": str(self.root), "episodes": len(self.episodes), "frames": self.global_index, "counts": self.counts}
 
 
@@ -493,6 +503,7 @@ def materialize(spec: TaskSpec, output_root: Path, args: argparse.Namespace, *, 
             active_mask,
             split_source,
             args.overwrite,
+            real_gripper_threshold=args.real_gripper_threshold,
         )
         for split in splits
     }
@@ -511,7 +522,8 @@ def materialize(spec: TaskSpec, output_root: Path, args: argparse.Namespace, *, 
             joints = np.asarray(table["observation.state"].to_pylist(), dtype=np.float32)
             # Convert each original episode once so that state[t + 1] and
             # action[t] share exactly the same quaternion hemisphere.
-            eef = apply_arm_mask(joints_to_eef(joints, fk), active_mask)
+            threshold = args.real_gripper_threshold if source == "real" else DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW
+            eef = apply_arm_mask(joints_to_eef(joints, fk, gripper_threshold=threshold), active_mask)
             if source == "ego":
                 split = "train"
             else:
@@ -566,6 +578,11 @@ def main() -> None:
     parser.add_argument("--ego-variant", default=None, help="Override the ego dataset variant directory for every selected task.")
     parser.add_argument("--sources", nargs="+", choices=("ego", "real"), default=("ego", "real"), help="Sources to include (default: ego real).")
     parser.add_argument("--ego-count", type=int, default=None, help="Include the first N ego episodes ordered by source episode ID (default: all).")
+    parser.add_argument(
+        "--real-gripper-threshold", "--gripper-binary-threshold-raw",
+        type=float, default=DEFAULT_GRIPPER_BINARY_THRESHOLD_RAW,
+        help="Real data only: raw >= threshold means closed (1); default -2.6. Ego conversion keeps its existing threshold.",
+    )
     parser.add_argument("--real-count", type=int, default=None, help="Include the first N real episodes ordered by source episode ID (default: all).")
     parser.add_argument("--real-ids", nargs="*", type=int, default=None, help="Optional real episode IDs to include; useful with --single-train-split.")
     parser.add_argument("--single-train-split", action="store_true", help="Write only a train repository and place every selected episode in it.")
@@ -589,6 +606,8 @@ def main() -> None:
     parser.add_argument("--scene", type=Path, default=DEFAULT_SCENE)
     parser.add_argument("--calibration", type=Path, default=DEFAULT_CALIBRATION)
     args = parser.parse_args()
+    if not np.isfinite(args.real_gripper_threshold):
+        parser.error("--real-gripper-threshold must be finite")
     if len(set(args.sources)) != len(args.sources):
         parser.error("--sources cannot contain duplicates")
     if args.ego_count is not None and args.ego_count < 0:

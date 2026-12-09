@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "mode_id": "online_rl",
+  "display_name": "Online reinforcement learning loop",
+  "adapter_id": "online_rl_v1",
+  "adapter_implemented": false,
+  "requires_policy": true,
+  "hardware_access": "active_control_capture_and_learning",
+  "requires_global_hardware_lock": true,
+  "cross_project_lock_ready": false,
+  "allows_project_switch_while_active": false,
+  "dataset_partition": "rlt",
+  "requires_human_review_before_commit": true,
+  "training_requires_wandb": true,
+  "checkpoint_promotion_requires_validation": true
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "mode_id": "rollout",
+  "display_name": "Policy rollout with review",
+  "adapter_id": "rise_policy_rollout_v1",
+  "adapter_implemented": true,
+  "requires_policy": true,
+  "hardware_access": "active_control_and_capture",
+  "requires_global_hardware_lock": true,
+  "cross_project_lock_ready": true,
+  "allows_project_switch_while_active": false,
+  "dataset_partition": "rollouts",
+  "requires_human_review_before_commit": true
+}

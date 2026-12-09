@@ -152,6 +152,8 @@ def main() -> None:
     parser.add_argument("--checkpoint-dir", default=None, help="Experiment checkpoint root; defaults to its latest step.")
     parser.add_argument("--step", type=int, default=None, help="Specific numeric step below --checkpoint-dir.")
     parser.add_argument("--model", choices=["pi0", "pi05"], default="pi05")
+    parser.add_argument("--discrete-state-input", action=argparse.BooleanOptionalAction, default=None,
+                        help="Default: use the checkpoint's saved Pi0.5 state-input setting.")
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--num-samples", type=int, default=256)
     parser.add_argument("--num-workers", type=int, default=0)
@@ -187,6 +189,11 @@ def main() -> None:
     )
     config, norm_source = _set_normalization_source(config, args.norm_repo_id, args.norm_stats_dir)
     checkpoint = _resolve_checkpoint(args.checkpoint, args.checkpoint_dir, args.step, config.checkpoint_dir)
+    if args.model == "pi05":
+        from training.arx_eef_checkpoint_config import checkpoint_state_input
+        state_input = checkpoint_state_input(checkpoint, args.discrete_state_input)
+        config = dataclasses.replace(config, model=dataclasses.replace(config.model, discrete_state_input=state_input))
+        print(f"ARX Pi0.5 discrete state input: {state_input}")
     model = _build_model(config, device)
     safetensors.torch.load_model(model, checkpoint / "model.safetensors", device=str(device))
 

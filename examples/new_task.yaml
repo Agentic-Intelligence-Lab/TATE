@@ -1,0 +1,20 @@
+# Paths resolve relative to this file. Adapter asset paths resolve relative to the adapter.
+prompt: pick up the red cube and place it on the blue plate
+sides: [right]
+events: [open, close, open]
+source_robot: ../cfg/robots/arx.yaml
+target_robot: ../cfg/robots/arx.yaml
+wilor_models: ../models/wilor_mini
+ego:
+  ids: auto
+  video: ../data/human/{id:03d}.mp4
+robot:
+  ids: auto
+  holdout_ids: []
+  info: ../data/robot/meta/info.json
+  parquet: ../data/robot/data/chunk-000/file-{id:03d}.parquet
+  video: ../data/robot/videos/observation.images.head/chunk-000/file-{id:03d}.mp4
+scene:
+  method: text
+  model: ../models/grounding-dino-tiny
+  right: {object: red cube, target: blue plate}

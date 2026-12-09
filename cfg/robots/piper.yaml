@@ -1,0 +1,19 @@
+# Target profile for recordings containing measured per-arm controller flange poses.
+# For use as a source rig, also supply its measured camera calibration and EEF config.
+id: piper_x
+backend: recorded_flange
+state_column: observation.state
+pose_column: observation.ee_pose
+arms:
+  left:
+    eef_frame: piper_left_base
+    pose_indices: [0, 1, 2, 3, 4, 5]
+    euler_order: xyz
+    T_tcp_in_tip: &tcp [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0.145], [0, 0, 0, 1]]
+    gripper: {index: 6, open: 0.09, closed: 0, threshold: 0.055, inclusive: false}
+  right:
+    eef_frame: piper_right_base
+    pose_indices: [6, 7, 8, 9, 10, 11]
+    euler_order: xyz
+    T_tcp_in_tip: *tcp
+    gripper: {index: 13, open: 0.09, closed: 0, threshold: 0.055, inclusive: false}

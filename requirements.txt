@@ -1,0 +1,13 @@
+# Linux, Python 3.11. Core processing, fitting, packaging and evaluation.
+numpy==1.26.4
+scipy==1.15.3
+opencv-python==4.11.0.86
+PyYAML==6.0.2
+pyarrow==20.0.0
+pandas
+mujoco==2.3.7
+numba
+python-box
+imageio
+tqdm
+matplotlib

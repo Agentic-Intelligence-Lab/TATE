@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import importlib.util
 import json
 import os
@@ -49,16 +50,17 @@ from training.arx_eef_config import (
     train_steps_for_dataset,
 )
 from training.arx_eef_policy import ACTION_DIM
+from training.arx_eef_checkpoint_config import checkpoint_state_input, install_checkpoint_input_config
 
 
-DEFAULT_PI05_WEIGHT_PATH = "/mnt/workspace/sunxiaoquan/models/pi05_base"
+DEFAULT_PI05_WEIGHT_PATH = str(REPO_ROOT / "models" / "pi05_base")
 
 
 def dataset_action_mask(dataset_root: str | Path) -> list[bool]:
     """Read the dataset-level 16-D loss mask written by our cotrain exporter."""
     info_path = Path(dataset_root).expanduser() / "meta" / "info.json"
     info = json.loads(info_path.read_text(encoding="utf-8"))
-    mask = (info.get("arx_eef") or {}).get("default_action_mask")
+    mask = (info.get("tate_eef") or info.get("arx_eef") or {}).get("default_action_mask")
     if mask is None:
         return [True] * ACTION_DIM
     if not isinstance(mask, list) or len(mask) != ACTION_DIM:
@@ -121,9 +123,16 @@ def main() -> None:
     parser.add_argument("--checkpoint-base-dir", default=None)
     parser.add_argument("--exp-name", default="arx_eef_pi05_pytorch")
     parser.add_argument("--model", choices=["pi0", "pi05"], default="pi05")
+    parser.add_argument("--discrete-state-input", action=argparse.BooleanOptionalAction, default=False,
+                        help="Pi0.5: tokenize normalized robot state into the prompt (default: disabled).")
     parser.add_argument("--pytorch-weight-path", default=DEFAULT_PI05_WEIGHT_PATH)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--num-workers", type=int, default=2)
+    parser.add_argument("--real-sampling-ratio", type=float, default=None,
+                        help="Expected real-frame fraction in [0,1]; omitted keeps original sampling.")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--reshuffle-each-pass", action=argparse.BooleanOptionalAction, default=False,
+                        help="Use seeded non-replacement shuffling on every internal loader pass, including DDP.")
     parser.add_argument(
         "--epochs",
         type=int,
@@ -144,6 +153,15 @@ def main() -> None:
     parser.add_argument("--wandb", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--state-dropout-probability",
+        type=float,
+        default=0.0,
+        help=(
+            "Training-only probability of replacing the full normalized 16-D "
+            "robot state with zeros; inference always receives the true state."
+        ),
+    )
     parser.add_argument("--loss-action-dim", type=int, default=ACTION_DIM)
     parser.add_argument(
         "--action-mask",
@@ -155,12 +173,16 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.real_sampling_ratio is not None and not 0 <= args.real_sampling_ratio <= 1:
+        raise ValueError("--real-sampling-ratio must be in [0, 1]")
     if args.batch_size <= 0:
         raise ValueError("--batch-size must be positive")
     if args.epochs <= 0:
         raise ValueError("--epochs must be positive")
     if args.num_train_steps is not None and args.num_train_steps <= 0:
         raise ValueError("--num-train-steps must be positive")
+    if not 0.0 <= args.state_dropout_probability <= 1.0:
+        raise ValueError("--state-dropout-probability must be in [0, 1]")
     if args.loss_action_dim > ACTION_DIM:
         raise ValueError(f"--loss-action-dim cannot exceed ARX EEF action dimension {ACTION_DIM}")
     if args.loss_action_dim > 32:
@@ -196,15 +218,37 @@ def main() -> None:
         wandb_enabled=args.wandb,
         overwrite=args.overwrite,
         resume=args.resume,
+        state_dropout_probability=args.state_dropout_probability,
+        discrete_state_input=args.discrete_state_input,
     )
 
+    config = dataclasses.replace(config, seed=args.seed)
+    if args.resume and args.model == "pi05" and config.checkpoint_dir.is_dir():
+        saved_steps = [p for p in config.checkpoint_dir.iterdir() if p.is_dir() and p.name.isdigit()]
+        if saved_steps:
+            checkpoint_state_input(max(saved_steps, key=lambda p: int(p.name)), args.discrete_state_input)
     openpi_train_pytorch = _load_openpi_pytorch_trainer()
+    install_checkpoint_input_config(openpi_train_pytorch)
 
     openpi_train_pytorch.init_logging()
     action_mask = [bool(value) for value in args.action_mask] if args.action_mask is not None else dataset_action_mask(args.dataset_root)
     if args.loss_action_dim != ACTION_DIM and not all(action_mask[args.loss_action_dim:]):
         raise ValueError("--loss-action-dim cannot hide masked dimensions; use the 16-D default")
     print(f"ARX EEF action loss mask: {[int(value) for value in action_mask]}")
+    print(f"ARX EEF training state dropout probability: {args.state_dropout_probability:.3f}")
+    print(f"ARX Pi0.5 discrete state input: {args.discrete_state_input}")
+    if args.real_sampling_ratio is not None:
+        from training.domain_sampling import install_domain_sampling
+
+        install_domain_sampling(args.real_sampling_ratio, seed=args.seed)
+        print(f"ARX sampling: real={args.real_sampling_ratio:.6f}, "
+              f"ego={1 - args.real_sampling_ratio:.6f}, seed={args.seed}, "
+              f"steps={num_train_steps} (with replacement)")
+    elif args.reshuffle_each_pass:
+        from training.epoch_sampling import install_epoch_sampling
+
+        install_epoch_sampling(seed=args.seed)
+        print(f"ARX sampling: reshuffle_each_pass=True, seed={args.seed}, replacement=False")
     _patch_pytorch_action_loss(args.loss_action_dim, action_mask)
     openpi_train_pytorch.train_loop(config)
 

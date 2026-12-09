@@ -14,7 +14,8 @@ from ..types import ArmTrajectory, DualArmTrajectory, SIDES
 def load_real_fk_json(path: str | Path, episode_id: int | str | None = None) -> DualArmTrajectory:
     path = Path(path).resolve()
     data = read_json(path)
-    require_schema(data, "tate.arx_real_flange_trajectory", 1, path)
+    generic = data.get("schema") == "tate.robot_tcp"
+    require_schema(data, "tate.robot_tcp" if generic else "tate.arx_real_flange_trajectory", 1, path)
     convention = data.get("gripper_convention") or {}
     if convention.get("binary_open", 0) != 0 or convention.get("binary_closed", 1) != 1:
         raise SchemaError(f"{path}: real gripper convention must be 0=open, 1=closed")
@@ -45,6 +46,8 @@ def load_real_fk_json(path: str | Path, episode_id: int | str | None = None) -> 
                 continuous[index] = float(gripper["continuous"])
             valid[index] = bool(arm.get("valid", True))
             names.add(str(arm.get("output_frame") or ""))
+        if generic and not names:
+            continue
         names.discard("")
         if len(names) != 1:
             raise SchemaError(f"{path}: expected exactly one {side} output frame, got {sorted(names)}")

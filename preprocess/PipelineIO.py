@@ -99,7 +99,7 @@ def load_arm_camera_transforms(
     eef_in_arm: dict[str, np.ndarray] = {}
     eef_in_scene: dict[str, np.ndarray | None] = {}
     frame_names: dict[str, str] = {}
-    for side in ("right", "left"):
+    for side in arm_cfg:
         side_cfg = arm_cfg.get(side) or {}
         key = f"T_cam_in_{side}_arm_base"
         if side_cfg.get(key) is None:
@@ -369,19 +369,23 @@ def _validate_rigid_transform(value: Any, name: str) -> np.ndarray:
 
 def _load_tcp_local_transforms(
     calibration: dict[str, Any],
+    hand2gripper_mode: str = FingerCenter.MODE_NAME,
 ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
     extra = calibration.get("extra_transforms") or {}
+    configured_by_side = extra.get("T_tcp_in_hand") or {}
+    sides = tuple((calibration.get("arm_extrinsics") or {}).keys()) or ("right", "left")
+    fallback = np.eye(4) if all(s in configured_by_side for s in sides) else None
     T_hand_to_ee = _validate_rigid_transform(
-        extra.get("T_hand_to_ee"), "extra_transforms.T_hand_to_ee"
+        extra.get("T_hand_to_ee", fallback), "extra_transforms.T_hand_to_ee"
     )
     T_ee_axis_correct = _validate_rigid_transform(
-        extra.get("T_ee_axis_correct"), "extra_transforms.T_ee_axis_correct"
+        extra.get("T_ee_axis_correct", fallback), "extra_transforms.T_ee_axis_correct"
     )
     legacy_transform = T_hand_to_ee @ T_ee_axis_correct
-    configured_by_side = extra.get("T_tcp_in_hand") or {}
     transforms: dict[str, np.ndarray] = {}
     sources: dict[str, str] = {}
-    for side in ("right", "left"):
+    convention_adjustments: dict[str, Any] = {}
+    for side in sides:
         configured = configured_by_side.get(side)
         if configured is None:
             transforms[side] = legacy_transform.copy()
@@ -391,6 +395,18 @@ def _load_tcp_local_transforms(
                 configured, f"extra_transforms.T_tcp_in_hand.{side}"
             )
             sources[side] = f"extra_transforms.T_tcp_in_hand.{side}"
+        if hand2gripper_mode == "qwen" and side == "left":
+            # Qwen's left hand frame already negates jaw and up relative to
+            # the convention expected by the calibrated local TCP transform.
+            # Change the transform's input basis, not the hand estimator or
+            # camera extrinsics. With the ARX calibration this is equivalent
+            # to a TCP-local Rx(pi), determined entirely from axis definitions.
+            gauge = np.diag([-1.0, 1.0, -1.0, 1.0])
+            transforms[side] = gauge @ transforms[side]
+            convention_adjustments[side] = {
+                "reason": "qwen left jaw/up input-frame sign convention",
+                "T_common_hand_in_method_hand": safe_list(gauge),
+            }
     return transforms, {
         "T_hand_to_ee": safe_list(T_hand_to_ee),
         "T_ee_axis_correct": safe_list(T_ee_axis_correct),
@@ -398,6 +414,7 @@ def _load_tcp_local_transforms(
             side: safe_list(transform) for side, transform in transforms.items()
         },
         "source_by_side": sources,
+        "convention_adjustments": convention_adjustments,
         "composition": "T_tcp_in_cam = T_hand2gripper_hand_in_cam @ T_tcp_in_hand[side]",
     }
 
@@ -408,6 +425,7 @@ def _target_to_eef_record(
     T_cam_in_output: np.ndarray,
     T_tcp_in_hand: np.ndarray,
     frame_name: str,
+    semantics: str = "arx_tcp",
 ) -> dict[str, Any] | None:
     if target is None:
         return None
@@ -417,7 +435,7 @@ def _target_to_eef_record(
     return {
         "is_right": side == "right",
         "eef_frame": frame_name,
-        "pose_semantics": "arx_tcp",
+        "pose_semantics": semantics,
         "confidence": safe_list(target.confidence),
         "grasp_state": int(target.grasp_state),
         "grasp_ratio": safe_list(target.grasp_ratio),
@@ -505,11 +523,11 @@ def export_eef_from_cache(
     with open(cache_path, "r", encoding="utf-8") as stream:
         cache = json.load(stream)
     if (
-        cache.get("schema") != "tate.wilor_hands"
+        cache.get("schema") not in {"tate.wilor_hands", "tate.mint_hands"}
         or cache.get("schema_version") != WILOR_SCHEMA_VERSION
     ):
         raise ValueError(
-            f"Unsupported WiLoR cache schema: {cache.get('schema')!r} v{cache.get('schema_version')!r}"
+            f"Unsupported hand cache schema: {cache.get('schema')!r} v{cache.get('schema_version')!r}"
         )
     if cache.get("keypoint_order") != "aria_humanego_21":
         raise ValueError(
@@ -578,7 +596,9 @@ def export_eef_from_cache(
             for side in ("right", "left")
         }
     )
-    tcp_local_transforms, tcp_transform_meta = _load_tcp_local_transforms(calibration)
+    tcp_local_transforms, tcp_transform_meta = _load_tcp_local_transforms(
+        calibration, hand2gripper_mode=mode
+    )
     arm_transforms, transform_meta = load_arm_camera_transforms(calibration)
     frame_names = transform_meta["frame_names"]
     frames = []
@@ -600,12 +620,13 @@ def export_eef_from_cache(
                 if grasp_target is not None:
                     target.grasp_state = grasp_target.grasp_state
                     target.grasp_ratio = grasp_target.grasp_ratio
-            output_frame[hand_key] = _target_to_eef_record(
+            output_frame[hand_key] = None if target is None else _target_to_eef_record(
                 target,
                 side,
                 arm_transforms[side],
                 tcp_local_transforms[side],
                 frame_names[side],
+                calibration.get("pose_semantics", "arx_tcp"),
             )
         frames.append(output_frame)
 
@@ -638,7 +659,9 @@ def export_eef_from_cache(
         "schema": "tate.dual_arm_eef",
         "schema_version": EEF_SCHEMA_VERSION,
         "source_video": cache.get("source_video"),
-        "source_wilor_cache": str(Path(cache_path)),
+        "source_hand_cache": str(Path(cache_path)),
+        "reconstruction": cache.get("reconstruction", {"backend": "wilor"}),
+        "source_wilor_cache": str(Path(cache_path)) if cache.get("schema") == "tate.wilor_hands" else None,
         "source_video_original": cache.get("source_video_original", cache.get("source_video")),
         "temporal_window": cache.get("temporal_window"),
         "arm_mode": arm_mode,
@@ -650,7 +673,7 @@ def export_eef_from_cache(
         "k": cache.get("K"),
         "d": cache.get("d"),
         "eef_coordinate_convention": {
-            "pose_semantics": "arx_tcp",
+            "pose_semantics": calibration.get("pose_semantics", "arx_tcp"),
             "tcp_orientation_applied": True,
             "per_side_frames": frame_names,
             "axes": "right-handed, z-up, +x forward, +y left",
@@ -678,7 +701,7 @@ def export_eef_from_cache(
         "kinematic_limits": {
             "linear_speed_m_s": linear_limit,
             "angular_speed_rad_s": angular_limit,
-            "applied_to": "exported ARX TCP target",
+            "applied_to": "exported TCP target",
         },
         "arm_transforms": transform_meta,
         "eef_frame_in_scene": transform_meta["T_eef_frame_in_scene"],

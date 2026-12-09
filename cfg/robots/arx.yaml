@@ -1,0 +1,17 @@
+id: arx_x5
+# References resolve relative to this adapter.
+calibration: ../preprocess/base/RealSenseD405.yaml
+eef_config: ../preprocess/base/EEFExport.yaml
+model: ../../assets/mujoco_arx_scene/scene.xml
+state_column: observation.state
+arms:
+  left:
+    joints: [left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6]
+    fields: [left_joint_1, left_joint_2, left_joint_3, left_joint_4, left_joint_5, left_joint_6]
+    tcp_site: left_tcp
+    gripper: {field: left_gripper, open: -3.4, closed: 0.1, threshold: -2.6}
+  right:
+    joints: [right_joint11, right_joint12, right_joint13, right_joint14, right_joint15, right_joint16]
+    fields: [right_joint_1, right_joint_2, right_joint_3, right_joint_4, right_joint_5, right_joint_6]
+    tcp_site: right_tcp
+    gripper: {field: right_gripper, open: -3.4, closed: 0.1, threshold: -2.6}

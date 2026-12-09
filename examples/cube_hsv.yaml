@@ -1,0 +1,27 @@
+# Uses the same recording and model layout as new_task.yaml.
+prompt: pick up the red cube and place it on the blue plate
+sides: [right]
+events: [open, close, open]  # transitions after the episode starts
+source_robot: ../cfg/robots/arx.yaml
+target_robot: ../cfg/robots/arx.yaml
+wilor_models: ../models/wilor_mini
+ego:
+  ids: auto
+  video: ../data/human/{id:03d}.mp4
+robot:
+  ids: auto
+  holdout_ids: []
+  info: ../data/robot/meta/info.json
+  parquet: ../data/robot/data/chunk-000/file-{id:03d}.parquet
+  video: ../data/robot/videos/observation.images.head/chunk-000/file-{id:03d}.mp4
+scene:
+  right:
+    object:
+      # Red wraps across the OpenCV hue boundary.
+      hsv: [[[0, 100, 70], [10, 255, 255]], [[170, 100, 70], [179, 255, 255]]]
+      min_pixels: 60
+      roi: [120, 140, 390, 190]  # cube workspace in the example 640x480 camera
+    target:
+      hsv: [[[95, 80, 60], [130, 255, 255]]]
+      min_pixels: 120
+      # roi: [80, 40, 480, 400]  # optional pixel x, y, width, height

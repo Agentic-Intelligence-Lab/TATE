@@ -49,7 +49,6 @@ def compute(args: argparse.Namespace) -> None:
         assets_base_dir=args.assets_base_dir,
         wandb_enabled=False,
     )
-    data_config = config.data.create(config.assets_dirs, config.model)
     stats = {key: normalize.RunningStats() for key in ("state", "actions")}
     dataset_root = Path(args.dataset_root).expanduser().resolve()
     episodes_path = dataset_root / "meta" / "episodes.jsonl"
@@ -85,7 +84,7 @@ def compute(args: argparse.Namespace) -> None:
         stats["state"].update(state)
         stats["actions"].update(action_windows)
 
-    output = config.assets_dirs / data_config.repo_id
+    output = config.assets_dirs / args.repo_id
     output.mkdir(parents=True, exist_ok=True)
     normalize.save(output, {key: value.get_statistics() for key, value in stats.items()})
     print(f"Wrote norm stats: {output}")

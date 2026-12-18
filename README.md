@@ -57,9 +57,14 @@ In [the task YAML](examples/new_task.yaml), set the language prompt, active side
 
 ### EgoAir head-mounted camera
 
-Use the [EgoAir workflow](scripts/egoair/README.md) for moving head-camera recordings. Keep each episode's `videos/rgb_left/`, `metadata.json`, `calibration/rgb_left.json` and `data/states.hdf5` together. The extractor combines camera-relative hand poses with timestamped device SLAM poses. Each recording has a fixed reference frame.
+Keep the episode's `videos/rgb_left/`, `metadata.json`, `calibration/rgb_left.json` and `data/states.hdf5` together. The HDF5 file must contain timestamped device SLAM poses. Run from the repository root after WiLoR setup.
 
-The four-task experiment selects the same number of eligible demonstrations per task, fits separate transformations for ARX and PiPER-X, and compares the resulting poses with held-out robot demonstrations. See the [trajectory overlays and pose MMD results](scripts/egoair/README.md#results). The following YAML instructions cover the standard video and Parquet workflow.
+```bash
+.venv-wilor/bin/python -m pip install h5py
+.venv-wilor/bin/python -m scripts.egoair.extract data/egoair/episode_001 --out outputs/egoair
+```
+
+The extractor samples every second frame by default. It saves camera and world poses in `episode_001.npz` and motion-compensated gripper poses in `episode_001.json`. Use the JSON as an ego input to `correction.transform`. Its fixed frame is the first valid camera pose of that recording (`egoair_initial_camera`).
 
 <a id="robot"></a>
 

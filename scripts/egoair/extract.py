@@ -47,27 +47,42 @@ def reconstruct(ep, model, stride):
                 valid=np.isfinite(world).all((2,3)),grasp=states,ratio=ratios)
 
 
+def eef_sidecar(result):
+    """Express the reconstructed gripper TCP in one fixed frame per recording."""
+    ts = result["timestamp_us"]
+    cameras = result["T_world_camera"]
+    tracked = np.flatnonzero(np.isfinite(cameras).all(axis=(1, 2)))
+    if len(ts) < 2 or not len(tracked):
+        raise ValueError("Need two sampled frames and a tracked camera pose")
+    initial = np.linalg.inv(cameras[tracked[0]])
+    poses = initial @ result["T_world_hand"]
+    frames = []
+    for j, t in enumerate(ts):
+        frame = {"timestamp_s": float(t - ts[0]) * 1e-6,
+                 "frame_index": int(result["frame_index"][j])}
+        for k, key in enumerate(("hand_l", "hand_r")):
+            if result["valid"][j, k]:
+                frame[key] = {"tcp_pose_eef_frame": poses[j, k].tolist(),
+                              "eef_frame": "egoair_initial_camera",
+                              "pose_semantics": "robot_tcp",
+                              "grasp_state": int(result["grasp"][j, k])}
+        frames.append(frame)
+    return {"schema": "tate.dual_arm_eef", "schema_version": 2,
+            "eef_coordinate_convention": {"pose_semantics": "robot_tcp"},
+            "fps": float(1e6 / np.median(np.diff(ts))), "frames": frames}
+
+
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('episodes',nargs='*',type=Path)
-    parser.add_argument('--manifest',type=Path)
-    parser.add_argument('--root',type=Path)
-    parser.add_argument('--out',type=Path,required=True)
-    parser.add_argument('--weights',required=True)
-    parser.add_argument('--stride',type=int,default=2)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('episodes', nargs='+', type=Path)
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--weights', default='models/wilor_mini')
+    parser.add_argument('--stride', type=int, default=2)
     args = parser.parse_args()
     if args.stride < 1:
         parser.error('stride must be positive')
-    if args.manifest:
-        if args.episodes or not args.root:
-            parser.error('use --root and --manifest together without positional episodes')
-        groups = json.loads(args.manifest.read_text())
-        names = [name for group in groups.values() for name in group]
-        if any(Path(n).name!=n or not n.startswith('episode_') for n in names):
-            parser.error('expected episode directory names')
-        args.episodes = [args.root/name for name in names]
-    if not args.episodes:
-        parser.error('no episodes')
+    if len({p.name for p in args.episodes}) != len(args.episodes):
+        parser.error('episode directory names must be unique')
     import torch
     from wilor_mini.pipelines.wilor_hand_pose3d_estimation_pipeline import WiLorHandPose3dEstimationPipeline
     cv2.setNumThreads(2)
@@ -76,10 +91,12 @@ def main():
     args.out.mkdir(parents=True,exist_ok=True)
     for root in args.episodes:
         result = reconstruct(Episode(root),model,args.stride)
+        eef = eef_sidecar(result)
         dest = args.out/(root.name+'.npz')
         temp = dest.with_suffix('.part.npz')
         np.savez_compressed(temp,**result)
         temp.replace(dest)
+        (args.out / (root.name + '.json')).write_text(json.dumps(eef, allow_nan=False))
         print(root.name,len(result['valid']),result['valid'].sum(0),flush=True)
 
 

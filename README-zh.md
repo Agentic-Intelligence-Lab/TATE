@@ -57,9 +57,14 @@ examples/new_task.yaml
 
 ### EgoAir 头戴相机输入
 
-处理移动视角录制时，使用 [EgoAir 操作指南](scripts/egoair/README-zh.md)。请保留每条录制的 `videos/rgb_left/`、`metadata.json`、`calibration/rgb_left.json` 和 `data/states.hdf5`。程序按时间戳将相机下的手部位姿与设备 SLAM 位姿相乘，得到每条录制内固定参考系下的轨迹。
+每条录制保留 `videos/rgb_left/`、`metadata.json`、`calibration/rgb_left.json` 和 `data/states.hdf5`。HDF5 需包含带时间戳的设备 SLAM 位姿。配置好 WiLoR 后，在仓库根目录运行以下命令。
 
-四任务实验按有效演示数最少的任务等量抽样，分别为 ARX 和 PiPER-X 拟合变换，再与留出真机示范比较。参见[三组轨迹叠加图和位姿 MMD 结果](scripts/egoair/README-zh.md#results)。下文的 YAML 配置适用于常规视频和 Parquet 流程。
+```bash
+.venv-wilor/bin/python -m pip install h5py
+.venv-wilor/bin/python -m scripts.egoair.extract data/egoair/episode_001 --out outputs/egoair
+```
+
+默认每两帧采样一次。`episode_001.npz` 保存相机和世界坐标系下的位姿，`episode_001.json` 保存补偿头动后的夹爪轨迹，可作为 `correction.transform` 的人类演示输入。固定参考系取该条录制首个有效相机位姿（`egoair_initial_camera`）。
 
 <a id="robot"></a>
 

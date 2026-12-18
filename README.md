@@ -8,6 +8,7 @@ TATE uses unpaired target-robot demonstrations to transform gripper trajectories
 
 1. [Environment](#environment)
 2. [Recordings and task configuration](#data)
+   - [EgoAir head-mounted camera](#egoair)
 3. [Configure a new robot using ARX as an example](#robot)
 4. [Locate the object and its destination](#scene)
 5. [Transform trajectories and package a dataset](#transform)
@@ -51,6 +52,14 @@ examples/new_task.yaml
 Provide one constant-FPS head video per demonstration and one measured-state parquet per robot episode. Match video resolution and FPS across domains. Episode IDs are discovered independently from filenames. For other layouts or selected subsets, edit the video/parquet patterns or list IDs explicitly. The packaged recipe uses head-only images and up to two arms. At least six healthy fitting episodes per domain are required.
 
 In [the task YAML](examples/new_task.yaml), set the language prompt, active sides and gripper transitions (for example, an initially closed gripper opens, grasps, then releases). Set `source_robot` and `target_robot` independently. They can be the same profile. Paths in task files resolve relative to the YAML. A profile's calibration, model and EEF configuration paths resolve relative to that profile.
+
+<a id="egoair"></a>
+
+### EgoAir head-mounted camera
+
+Use the [EgoAir workflow](scripts/egoair/README.md) for moving head-camera recordings. Keep each episode's `videos/rgb_left/`, `metadata.json`, `calibration/rgb_left.json` and `data/states.hdf5` together. The extractor combines camera-relative hand poses with timestamped device SLAM poses. Each recording has a fixed reference frame.
+
+The four-task experiment selects the same number of eligible demonstrations per task, fits separate transformations for ARX and PiPER-X, and compares the resulting poses with held-out robot demonstrations. See the [trajectory overlays and pose MMD results](scripts/egoair/README.md#results). The following YAML instructions cover the standard video and Parquet workflow.
 
 <a id="robot"></a>
 

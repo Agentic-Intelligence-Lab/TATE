@@ -8,6 +8,7 @@ TATE 利用目标机器人的遥操作演示，将从第一人称视频中重建
 
 1. [配置环境](#environment)
 2. [准备数据与任务配置](#data)
+   - [EgoAir 头戴相机输入](#egoair)
 3. [以 ARX 为例配置新机器人](#robot)
 4. [定位操作物体和目标位置](#scene)
 5. [变换轨迹并打包数据集](#transform)
@@ -51,6 +52,14 @@ examples/new_task.yaml
 每段演示提供一份恒定帧率的头部视角视频；每段机器人演示还需提供一份记录实测状态的 Parquet 文件。人类视频和机器人视频的分辨率、帧率应一致。程序分别从两组视频的文件名识别演示编号。如果目录结构不同，可修改视频和 Parquet 的路径模板；如果只处理部分演示，可显式列出编号。默认流程只使用头部视角图像，最多支持双臂。人类和机器人两组数据各至少需要 6 段有效演示用于拟合。
 
 在[任务配置](examples/new_task.yaml)中填写自然语言任务指令、参与任务的手臂和夹爪状态变化顺序。例如，夹爪起初闭合，随后张开、闭合抓取、再次张开释放。`source_robot` 和 `target_robot` 分别指定，也可以指向同一个适配文件。任务配置中的路径相对于任务 YAML 所在目录；机器人适配文件中的标定、模型和末端执行器（EEF）配置路径相对于适配文件所在目录。
+
+<a id="egoair"></a>
+
+### EgoAir 头戴相机输入
+
+处理移动视角录制时，使用 [EgoAir 操作指南](scripts/egoair/README-zh.md)。请保留每条录制的 `videos/rgb_left/`、`metadata.json`、`calibration/rgb_left.json` 和 `data/states.hdf5`。程序按时间戳将相机下的手部位姿与设备 SLAM 位姿相乘，得到每条录制内固定参考系下的轨迹。
+
+四任务实验按有效演示数最少的任务等量抽样，分别为 ARX 和 PiPER-X 拟合变换，再与留出真机示范比较。参见[三组轨迹叠加图和位姿 MMD 结果](scripts/egoair/README-zh.md#results)。下文的 YAML 配置适用于常规视频和 Parquet 流程。
 
 <a id="robot"></a>
 

@@ -1,8 +1,8 @@
-# ARX EEF Pi0.5 Training
+# ARX EEF Pi0.5 training
 
-This directory builds and trains the final ARX LeRobot repositories. The
-training model consumes 16-D end-effector (EEF) state/action, rather than the
-source 14-D joint vectors.
+For datasets produced by `preprocess.new_task`, go directly to [policy training](../docs/guide/evaluation.md#training). This page covers the separate ARX batch training workflow.
+
+The policy consumes 16-D end-effector (EEF) states and actions.
 
 ## 1. Data flow
 
@@ -20,9 +20,9 @@ packaged ego joints + real joints
   -> train_arx_eef_pytorch.py or train_arx_eef_jax.py
 ```
 
-`batch_preprocess` creates an ego variant. It does **not** make the final
-training repository: final packaging is always performed by
-`build_arx_cotrain_datasets.py`, even for real-only training. That final step
+`batch_preprocess` creates an ego variant. In this batch workflow,
+`build_arx_cotrain_datasets.py` packages the training dataset, including
+for real-only training. That final step
 adds EEF conversion, action/state masks, image masks, source provenance, and
 the requested real-data split.
 

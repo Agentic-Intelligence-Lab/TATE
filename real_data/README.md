@@ -1,5 +1,7 @@
 # ARX real-data adapter
 
+For the task CLI, see [target-robot recordings](../docs/guide/data.md#target) and [profile configuration](../docs/guide/workflow.md#robot). This page covers the separate ARX LeRobot adapter.
+
 `arx_lerobot_adapter.py` converts ARX LeRobot joint data into TCP and flange
 poses expressed in each arm's zero-flange coordinate frame:
 

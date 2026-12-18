@@ -1,5 +1,7 @@
 # TATE trajectory evaluation
 
+For a run created by `preprocess.new_task`, follow [held-out evaluation](../docs/guide/evaluation.md#evaluation). This page covers the ARX variant evaluator.
+
 The evaluator compares preprocessed EEF variants with held-out ARX trajectories.
 It does not modify experiment artifacts. By default, every selected variant is
 evaluated on the same set of complete ego episodes.

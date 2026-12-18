@@ -1,6 +1,6 @@
-# TATE
+# ARX batch processing and replay
 
-TATE is the ARX + ego RGB data processing and evaluation pipeline. It covers:
+For the task YAML workflow, start with [recordings and task configuration](guide/data.md). This page covers ARX batch processing, inverse kinematics and replay.
 
 ```text
 camera and robot calibration
@@ -11,9 +11,6 @@ camera and robot calibration
                                                         ├─ MuJoCo replay
                                                         └─ real-robot replay
 ```
-
-This README presents one end-to-end workflow. Algorithm details, configuration
-fields, and artifact contracts live in the corresponding subdirectory docs.
 
 ## Documentation
 

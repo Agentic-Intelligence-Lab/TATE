@@ -1,14 +1,6 @@
 # Ego preprocessing
 
-This directory converts ego RGB into dual-arm TCP trajectories expressed in
-robot coordinates. It also supports real-data correction, IK, diagnostic
-visualization, and packaging derived LeRobot training datasets.
-
-There are two entry points:
-
-- single-episode debugging with separate WiLoR, EEF export, and visualization
-  commands;
-- manifest-driven batch experiments over all episodes and configured variants.
+For a new task, start with [fixed RGB or EgoAir recordings](../docs/guide/data.md) and the [task CLI](../docs/guide/workflow.md#transform). This page covers single-episode debugging and the batch pipeline.
 
 See [BATCH_PREPROCESS.md](BATCH_PREPROCESS.md) for the batch configuration,
 cache fingerprints, manifests, and output contract. See
